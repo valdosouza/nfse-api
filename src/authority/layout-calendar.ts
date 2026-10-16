@@ -14,8 +14,11 @@ import type { AuthorityEnvironment } from './types'
  *   os dois pacotes vigentes dizem `versao="1.01"` e são INCOMPATÍVEIS (o DPS de um recusa no outro com E1235 — nota 8014 em H, 2026-11-01):
  *   nunca escolher a forma pela versão, nem pelo ambiente (`environment === 'H'`) — quando a produção adotar o pacote novo, ela usa o MESMO id.
  *   O nome não é "NT 009": o pacote de 20/10/2026 traz a NT 009 só em parte (sem `regApIBSCBSSN`, sem notas de ajuste no XSD).
- *   Acervo: `Infra-IA/setes-api/integracoes/nfse-adn/xsd/Schemas/1.01/` (09/02) e `…/producao-restrita-20261020/xsd/` (20/10) +
- *   `…/producao-restrita-20261020/DIFERENCA.md`.
+ * - D-CJ7/D-CJ37 (frente do CNPJ alfanumérico — RF-NFS-27): o que cada pacote ACEITA de CNPJ com letra é FATO do pacote, lido do XSD
+ *   arquivado (`LAYOUT_ALPHANUMERIC_CNPJ`), nunca presumido nem uma flag "aceita alfanumérico"; quando o XSD de produção mudar, entra uma LINHA
+ *   nova de P por deploy (onda 2 da frente, D-CJ22).
+ *   Acervo (Vault): `projetos/nfse-api/SUBJECT/NFSE_ADN/integracoes/nfse-adn/xsd/Schemas/1.01/` (09/02) e `…/producao-restrita-20261020/xsd/`
+ *   (20/10) + `…/producao-restrita-20261020/DIFERENCA.md`.
  */
 
 export type LayoutDocument = 'DPS' | 'EVENT'
@@ -38,12 +41,25 @@ export interface LayoutAt {
   readonly version: string
 }
 
+/**
+ * D-CJ7/D-CJ37 (RF-NFS-27): o pacote aceita CNPJ com LETRA — no `TSCNPJ` do documento, no Id do DPS/da NFS-e e na inscrição do Id do pedido
+ * de evento? `Record` sobre a união FECHADA: id novo sem o fato não compila. Fonte: o `tiposSimples_v1.01.xsd` de cada pacote arquivado.
+ */
+export const LAYOUT_ALPHANUMERIC_CNPJ: Readonly<Record<NfseLayout, boolean>> = Object.freeze({
+  // 09/02/2026 (o de P): TSCNPJ [0-9]{14}, TSIdDPS DPS[0-9]{42} — o schema recusa a letra
+  'xsd-20260209': false,
+  // 20/10/2026 (produção restrita): TSCNPJ [0-9A-Z]{14}, TSIdDPS DPS[0-9]{7}(1[0-9]{14}|2[0-9A-Z]{14})[0-9]{20}, Ids do evento com a inscrição
+  // alfanumérica
+  'xsd-20261020': true,
+})
+
 /** O pacote de 09/02/2026 é o único desde o 1º envio deste adaptador (produção restrita 2026-09-28, produção 2026-09-29) — piso nomeado. */
 const SINCE_FIRST_SEND = '2000-01-01T00:00:00Z'
 /**
  * A produção restrita adotou o pacote `NFSe-ESQUEMAS_XSD-PRODREST-v1.01` de 20/10/2026 — publicação na página oficial "Documentação Técnica
  * (Homologação/testes)" em 20/10/2026 18h10 (Brasília) = 21:10 UTC. O instante exato da troca no servidor de H não é publicado (a última
  * transmissão em H registrada antes dele — 15/10, pacote antigo — passou o esquema; a de 2026-11-01 no pacote antigo levou E1235).
+ * D-CJ37: é também o instante em que H passa a aceitar CNPJ com letra para esta API (a data de 10/08 do pacote de 27/07 saiu).
  */
 const PRODREST_20261020 = '2026-10-20T21:10:00Z'
 
@@ -53,9 +69,11 @@ const LINES: LayoutLine[] = [
   { document: 'DPS',   environment: 'H', validFrom: PRODREST_20261020, layout: 'xsd-20261020', version: '1.01' },
   // D-IB111: P segue no pacote de 09/02 até o fisco ANUNCIAR a data — a linha de P entra por deploy antes dela (sem data publicada em 2026-11-01)
   { document: 'DPS',   environment: 'P', validFrom: SINCE_FIRST_SEND,  layout: 'xsd-20260209', version: '1.01' },
-  // o pedido de evento é IDÊNTICO nos dois pacotes (`tiposEventos`/`pedRegEvento` iguais byte a byte; os padrões de Id só passaram a aceitar
-  // letras na inscrição) — a linha do evento segue no pacote de 09/02 nos dois ambientes; linha nova só quando o EVENTO mudar
+  // o pedido de evento tem a MESMA forma nos dois pacotes (`tiposEventos`/`pedRegEvento` iguais byte a byte) — o que mudou no de 20/10 foi o
+  // `tiposSimples`: CNPJ e Ids com letra. D-CJ37: o EVENTO de H segue o pacote de 20/10 desde a troca (o `CNPJAutor` com letra não é recusado
+  // pelo próprio calendário); P segue no de 09/02
   { document: 'EVENT', environment: 'H', validFrom: SINCE_FIRST_SEND,  layout: 'xsd-20260209', version: '1.01' },
+  { document: 'EVENT', environment: 'H', validFrom: PRODREST_20261020, layout: 'xsd-20261020', version: '1.01' },
   { document: 'EVENT', environment: 'P', validFrom: SINCE_FIRST_SEND,  layout: 'xsd-20260209', version: '1.01' },
 ]
 
@@ -101,6 +119,11 @@ export function layoutAt(document: LayoutDocument, environment: AuthorityEnviron
   }
   if (!best) throw new Error(`Sem leiaute de ${document} para o ambiente ${environment} em ${instant.toISOString()} (calendário do adaptador)`)
   return Object.freeze({ layout: best.layout, version: best.version })
+}
+
+/** D-CJ7/D-CJ37: o leiaute vigente do documento no ambiente, no INSTANTE dado, aceita CNPJ com LETRA (no documento, no Id e na inscrição)? */
+export function cnpjAlphanumericAccepted(document: LayoutDocument, environment: AuthorityEnvironment, instant: Date): boolean {
+  return LAYOUT_ALPHANUMERIC_CNPJ[layoutAt(document, environment, instant).layout]
 }
 
 /** Cinto dos `switch` exaustivos sobre o leiaute: um id novo na união sem a forma no montador não compila; em execução, falha alta. */

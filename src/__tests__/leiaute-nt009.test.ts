@@ -118,8 +118,10 @@ describe('calendário de leiaute — o LEIAUTE é o pacote, a versão é o atrib
       expect(layoutAt('DPS', 'P', new Date(t))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
     }
   })
-  it('o EVENTO segue no pacote de 09/02 nos dois ambientes (pedRegEvento idêntico nos pacotes)', () => {
-    for (const env of ['H', 'P'] as const) expect(layoutAt('EVENT', env, new Date('2026-12-20T00:00:00Z'))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
+  it('o EVENTO de H troca para o pacote de 20/10 junto com o DPS (D-CJ37 — letra no Id e no autor); P segue no de 09/02; a forma é a mesma', () => {
+    expect(layoutAt('EVENT', 'H', new Date('2026-10-20T21:09:59Z'))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
+    expect(layoutAt('EVENT', 'H', new Date('2026-12-20T00:00:00Z'))).toEqual({ layout: 'xsd-20261020', version: '1.01' })
+    expect(layoutAt('EVENT', 'P', new Date('2026-12-20T00:00:00Z'))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
     for (const f of ['tiposEventos_v1.01.xsd', 'pedRegEvento_v1.01.xsd', 'evento_v1.01.xsd', 'DPS_v1.01.xsd', 'NFSe_v1.01.xsd']) {
       expect({ f, same: xsdOf('xsd-20260209', f) === xsdOf('xsd-20261020', f) }).toEqual({ f, same: true })
     }
