@@ -63,13 +63,39 @@ export const fmtDecText = (v: string | null): string => {
   const [i, f = ''] = v.split('.')
   return `${i.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${(f + '00').slice(0, 2)}`
 }
+/** Valor do fisco em centavos EXATOS (BigInt); ausente/fora da forma = null. */
+const decCents = (x: string | null): bigint | null => {
+  if (x === null || !DEC_TEXT.test(x)) return null
+  const [i, f = ''] = x.split('.')
+  return BigInt(i) * BigInt(100) + BigInt((f + '00').slice(0, 2))
+}
 /** Soma EXATA de dois valores do fisco em centavos (BigInt); qualquer parte ausente/fora da forma = null. */
 export const addDecText = (a: string | null, b: string | null): string | null => {
-  if (a === null || b === null || !DEC_TEXT.test(a) || !DEC_TEXT.test(b)) return null
-  const cents = (x: string) => { const [i, f = ''] = x.split('.'); return BigInt(i) * BigInt(100) + BigInt((f + '00').slice(0, 2)) }
-  const t = cents(a) + cents(b)
+  const ca = decCents(a), cb = decCents(b)
+  if (ca === null || cb === null) return null
+  const t = ca + cb
   return `${t / BigInt(100)}.${String(t % BigInt(100)).padStart(2, '0')}`
 }
+
+/**
+ * IBS.E5.P1 (PM-14; NFSE-API#4 — Valdo 2026-12-04, "Oficial + aviso"): o fisco NÃO somou o IBS/CBS no total desta nota — o `vTotNF` é
+ * igual ao `vLiq` e o IBS/CBS é maior que zero (RF-PRC-08: é o caso de 2026; a partir de 2027 só quando o IBS/CBS é apurado no Simples).
+ * Decide pelos VALORES do XML, nunca pelo ano (RF-PRC-10: o ano da E1555 não tem campo escrito). `vIBSTot`/`vCBS` ausente = nada a somar
+ * dessa parcela (RF-NFS-11: com `regApIBSCBSSN` 1 ou 2 eles não vêm; o impresso segue "—"); qualquer valor fora da forma = false (nunca
+ * aviso falso).
+ */
+export const ibscbsNotSummedInTotal = (
+  fiscal: { vTotNF: string | null; vIBSTot: string | null; vCBS: string | null } | null, vLiq: string | null,
+): boolean => {
+  if (!fiscal) return false
+  const tot = decCents(fiscal.vTotNF), liq = decCents(vLiq)
+  if (tot === null || liq === null || tot !== liq) return false
+  const part = (v: string | null) => (v === null ? BigInt(0) : decCents(v))
+  const ibs = part(fiscal.vIBSTot), cbs = part(fiscal.vCBS)
+  if (ibs === null || cbs === null) return false
+  return ibs + cbs > BigInt(0)
+}
+export const IBSCBS_NOT_SUMMED_NOTICE = 'O IBS/CBS não está somado neste total: o fisco não o somou nesta nota.'
 
 export interface DanfseFields {
   accessKey:   string
@@ -236,7 +262,8 @@ export async function renderDanfse(nfseXml: string, opts: DanfseOptions): Promis
   label('ISSQN retido:', f.valores.tpRetISSQN === '2' ? 'Sim (pelo tomador)' : f.valores.tpRetISSQN === '3' ? 'Sim (pelo intermediário)' : 'Não')
   if (f.valores.vLiq) label('Valor líquido (R$):', fmtMoney(f.valores.vLiq))
 
-  // IB-3 — bloco IBS/CBS (NT 008): declaração enviada + o que o FISCO calculou; total "Valor Líquido + IBS/CBS" (vTotNF)
+  // IB-3 — bloco IBS/CBS (NT 008): declaração enviada + o que o FISCO calculou; total com o rótulo oficial "Valor Líquido da NFS-e + IBS/CBS"
+  // (NT 008 v1.02 item 2.1.11, RF-NFS-14 — o vTotNF) e, quando o fisco não somou, o aviso logo abaixo (IBS.E5.P1, NFSE-API#4)
   if (f.ibscbs) {
     const b = f.ibscbs
     section('IBS / CBS')
@@ -259,9 +286,15 @@ export async function renderDanfse(nfseXml: string, opts: DanfseOptions): Promis
       label('Total do IBS/CBS (R$):', fmtDecText(addDecText(v.vIBSTot, v.vCBS)))
       if (v.vTotNF) {
         const y = doc.y
+        const page = doc.page
         doc.rect(40, y - 1, W, 14).fillColor('#e6e6e6').fill().fillColor('#000')
         doc.y = y
-        label('Valor Líquido + IBS/CBS (R$):', fmtDecText(v.vTotNF))
+        label('Valor Líquido da NFS-e + IBS/CBS (R$):', fmtDecText(v.vTotNF))
+        if (ibscbsNotSummedInTotal(v, f.valores.vLiq)) {
+          // logo ABAIXO da faixa cinza (y - 1 a y + 13), nunca sobre ela; se o rótulo mudou de página, o `y` é da anterior e não vale
+          if (doc.page === page) doc.y = Math.max(doc.y, y + 14)
+          doc.font('Helvetica-Oblique').fontSize(7).text(IBSCBS_NOT_SUMMED_NOTICE)
+        }
       }
     } else {
       doc.font('Helvetica').fontSize(8).text('Valores IBS/CBS não devolvidos pelo fisco neste documento.')
