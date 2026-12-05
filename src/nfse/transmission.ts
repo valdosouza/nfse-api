@@ -303,7 +303,7 @@ const certRootNotOfIssuer = (m: { certRoot: string; otherRoot: string }) =>
 
 /** 409 da conferência A1 × autor do pedido (a letra da E0812 — D-CJ35) — a mesma saída. */
 const certRootNotOfAuthor = (m: { certRoot: string; otherRoot: string }) =>
-  new HttpError(409, `O CNPJ do cadastro deste estabelecimento (raiz ${m.otherRoot}), que assina o pedido como autor, não tem a raiz do ` +
+  new HttpError(409, `O CNPJ do cadastro deste estabelecimento (raiz ${m.otherRoot}), que vai no pedido como autor, não tem a raiz do ` +
     `certificado A1 (raiz ${m.certRoot}) — o fisco recusaria o cancelamento. Cancele pelo Emissor Nacional com o acesso ou o certificado ` +
     'do emitente da nota',
   [{ field: 'certificate', message: `Raiz do CNPJ do A1 ${m.certRoot} ≠ raiz do autor do pedido ${m.otherRoot}` }],

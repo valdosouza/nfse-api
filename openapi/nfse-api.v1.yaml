@@ -348,8 +348,9 @@ paths:
         local falha (A1, leiaute) → N e o erro sobe (o fisco não foi chamado); ambíguo → o K FICA e bloqueia até a
         consulta reconciliar (C, ou N depois da carência). Prazo do PAM vencido → aviso em warnings. O pedido vai ao
         fisco do ambiente de QUEM DETÉM a chave. Privilégio CANCELAR do ramo (ramo contratado). CNPJ.E6.P1 (D-CJ24,
-        D-CJ35): A1 de outra raiz de CNPJ que a do emitente da nota (na decisão, sem K) ou que a do autor do pedido (no
-        preparo, N gravado) → 409 FISCAL_CANCEL_CERT_ROOT_MISMATCH, sem ir ao fisco; saída: cancelar pelo Emissor Nacional.
+        D-CJ35): A1 de outra raiz de CNPJ que a do emitente da nota (na decisão, sem K; de novo no preparo, N gravado)
+        ou que a do autor do pedido (no preparo, N gravado) → 409 FISCAL_CANCEL_CERT_ROOT_MISMATCH, sem ir ao fisco;
+        saída: cancelar pelo Emissor Nacional.
       requestBody:
         required: true
         content:
