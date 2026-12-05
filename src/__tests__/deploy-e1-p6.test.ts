@@ -1,11 +1,11 @@
 /// <reference types="jest" />
 // nfse-api:DEPLOY.E1.P6 — o GRANT das views ao 'setes_api' no script de permissões, a parte da nfse-api (PM-9 do fiscal-api; D-F15).
-// Daqui o 'setes_api' recebe SÓ a view de tentativas da NFS-e. As três views da janela da NE-6 (tentativas da NF-e, faixas de numeração
+// Daqui o 'setes_api' recebe SÓ a view de tentativas da NFS-e (e, noutra janela, a do bloco 2b — IBS.E4.P1). As três views da janela da NE-6 (tentativas da NF-e, faixas de numeração
 // e habilitação por modelo — D-NE161, D-NE170) ficam num lugar só, o `nfe-api/ops/grants.sql` seção 2: este arquivo APONTA para lá e
 // nunca repete as linhas (lista em dois lugares = alguém aplica pela metade). Só o TEXTO do script: nenhum banco é tocado.
 import fs from 'fs'
 import path from 'path'
-import { SERVICE_VOICE_READING, MERCHANDISE_VOICE_READING, WITHDRAWN_RANGES_VIEW, ISSUER_VIEW } from 'fiscal-api'
+import { SERVICE_VOICE_READING, MERCHANDISE_VOICE_READING, WITHDRAWN_RANGES_VIEW, ISSUER_VIEW, SERVICE_AUTHORITY_IBSCBS_VIEW } from 'fiscal-api'
 
 const sql = fs.readFileSync(path.resolve(__dirname, '..', '..', 'ops', 'grants.sql'), 'utf8')
 
@@ -33,9 +33,28 @@ const NE6 = [MERCHANDISE_VOICE_READING.transmissionView, WITHDRAWN_RANGES_VIEW, 
 describe('DEPLOY.E1.P6 — o que o `ops/grants.sql` da nfse-api dá ao setes_api', () => {
   const grants = grantStatements(sql)
 
-  it('uma instrução só para o setes_api: SELECT na view de tentativas da NFS-e, no banco fiscal_api — nunca curinga', () => {
-    expect(grants.filter(toSetesApi)).toEqual([`GRANT SELECT ON \`fiscal_api\`.\`${SERVICE_VOICE_READING.transmissionView}\` TO 'setes_api'@'%';`])
-    expect(grants.filter(g => /setes_api/i.test(g))).toHaveLength(1)   // nenhuma outra menção em instrução GRANT
+  // IBS.E4.P1 (Valdo 2026-12-04, "Sim, comece" — a cerca passa a aceitar a linha do bloco 2b): a 2ª instrução ao setes_api é a da view dos
+  // valores de IBS/CBS do fisco (migration 008), SÓ comentada e SÓ no bloco 2b — outra janela (fiscal-api:IBS.E1.P3, D-IB125), nunca junto da seção 2.
+  const TENTATIVAS = `GRANT SELECT ON \`fiscal_api\`.\`${SERVICE_VOICE_READING.transmissionView}\` TO 'setes_api'@'%';`
+  const IBSCBS = `GRANT SELECT ON \`fiscal_api\`.\`${SERVICE_AUTHORITY_IBSCBS_VIEW}\` TO 'setes_api'@'%';`
+
+  it('duas instruções só para o setes_api: SELECT na view de tentativas da NFS-e e, no bloco 2b, na dos valores de IBS/CBS do fisco, no banco fiscal_api — nunca curinga', () => {
+    expect(grants.filter(toSetesApi)).toEqual([TENTATIVAS, IBSCBS])
+    expect(grants.filter(g => /setes_api/i.test(g))).toHaveLength(2)   // nenhuma outra menção em instrução GRANT
+  })
+
+  it('IBS.E4.P1: a instrução da view dos valores do fisco é UMA linha comentada, dentro do bloco 2b (entre o "-- 2b." e o "-- 3."), depois da linha da seção 2', () => {
+    const lines = sql.split(/\r?\n/)
+    const at = lines.flatMap((l, i) => (l.includes(SERVICE_AUTHORITY_IBSCBS_VIEW) && /\bGRANT\b/.test(l) ? [i] : []))
+    expect(at).toHaveLength(1)
+    expect(lines[at[0]]).toBe(`-- ${IBSCBS}`)
+    const block2b = lines.findIndex(l => l.startsWith('-- 2b. '))
+    const section3 = lines.findIndex(l => l.startsWith('-- 3. '))
+    const section2Line = lines.indexOf(`-- ${TENTATIVAS}`)
+    expect(section2Line).toBeGreaterThan(0)
+    expect(block2b).toBeGreaterThan(section2Line)
+    expect(at[0]).toBeGreaterThan(block2b)
+    expect(at[0]).toBeLessThan(section3)
   })
 
   it('nenhuma instrução GRANT deste arquivo cita as três views da janela da NE-6 (as linhas são do nfe-api/ops/grants.sql)', () => {

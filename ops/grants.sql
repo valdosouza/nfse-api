@@ -67,7 +67,8 @@ GRANT ALL PRIVILEGES ON `fiscal\_api\_adv%`.* TO 'fiscal_api'@'%';
 --    `VOICE_READINGS` da biblioteca é a lista das famílias instaladas; o boot do setes-api confere cada view).
 --    Aplicar na JANELA da F2a (D-F111), junto do usuário 'setes_api' da instância — antes não há leitor.
 --    NÚCLEO 5.0.0 (DEPLOY.E1.P6 — janela da NE-6, fiscal-api:FAMILIA.E5.P3): o catálogo `VOICE_READINGS` passou a listar também a
---    família da NF-e (`merchandise`). DESTE arquivo o 'setes_api' segue recebendo SÓ a linha abaixo (a view de tentativas da NFS-e). O
+--    família da NF-e (`merchandise`). DESTA seção o 'setes_api' segue recebendo SÓ a linha abaixo (a view de tentativas da NFS-e); a do
+--    bloco 2b é de OUTRA janela e não se aplica junto. O
 --    setes-api que adotar esse núcleo confere no boot a view de cada família que lê e, ao cunhar número do 55, lê a numeração e a
 --    habilitação. Ele precisa das TRÊS linhas da seção 2 do `nfe-api/ops/grants.sql` (as três estão lá; a terceira pela
 --    nfe-api:DEPLOY.E1.P10) — num lugar só, para ninguém aplicar pela metade (combinado nfe-api × nfse-api, 2026-11-22). Ordem: DEPOIS das migrations
@@ -79,6 +80,13 @@ GRANT ALL PRIVILEGES ON `fiscal\_api\_adv%`.* TO 'fiscal_api'@'%';
 --    A nfse-api NÃO precisa de GRANT novo para subir com o 5.0.0: as views são do 'fiscal_api', que as cria, e o boot daqui confere só
 --    a view da NFS-e (`[SERVICE_VOICE_READING]` — D-NE76).
 -- GRANT SELECT ON `fiscal_api`.`vw_invoice_service_transmission` TO 'setes_api'@'%';
+
+-- 2b. IBS.E4.P1 (D-IB124/D-IB125/D-IB126 — `prompt_fase_ibs_cbs.md` §15 no Vault): a view dos VALORES de IBS/CBS que o fisco calculou para
+--     a NFS-e (`vw_invoice_service_transmission_ibscbs`, migration 008 desta API). O leitor é do núcleo (`readServiceAuthorityIbscbs`) e
+--     ainda NÃO é publicado: sem GRANT e fora de `fiscal-api/reading` até o 1º leitor real — a conferência dos títulos no setes-api (D-IB12).
+--     Aplicar SÓ na janela do `fiscal-api:IBS.E1.P3` (a superfície e este GRANT juntos), DEPOIS da 008 (GRANT em view que ainda não existe
+--     falha) — nunca junto da seção 2 acima. Esta API não precisa de GRANT para ler: o 'fiscal_api' é dono do banco (seção 1).
+-- GRANT SELECT ON `fiscal_api`.`vw_invoice_service_transmission_ibscbs` TO 'setes_api'@'%';
 
 -- 3. Conferência (critério §12.8-2): pela conexão do 'fiscal_api', um INSERT em setes_<cliente>.tb_invoice_event
 --    tem que dar ER_TABLEACCESS_DENIED_ERROR; um SELECT … FOR UPDATE em setes_<cliente>.tb_invoice tem que passar.
