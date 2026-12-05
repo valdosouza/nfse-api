@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import {
   logger, assertSessionInvariants, assertIssuerModelDomainEnforced, assertIssuerEnvironmentDomainEnforced, assertFamilyViewsReadable, runMigrations,
-  access, assertFiscalCodeDomainsEnforced, assertSmtpCredentialDomainsEnforced, SERVICE_VOICE_READING,
+  access, assertFiscalCodeDomainsEnforced, assertSmtpCredentialDomainsEnforced, SERVICE_VOICE_READING, assertServiceAuthorityIbscbsViewReadable,
 } from 'fiscal-api'
 import { contextFromEnv } from './context'
 import { createApp } from './app'
@@ -35,6 +35,8 @@ async function main(): Promise<void> {
   // D-F113 + D-NE158 (núcleo 5.0.0: sem valor padrão — cada chamador passa o que confere): esta API confere SÓ a view de tentativas da
   // NFS-e. NUNCA o catálogo inteiro: ele lista também a família da NF-e, e o boot daqui ficaria preso à migration da nfe-api (D-NE76)
   await assertFamilyViewsReadable(ctx.pool, ctx.fiscalDb, [SERVICE_VOICE_READING])
+  // IBS.E4.P1 (D-IB124/D-IB126): a dona da view dos valores de IBS/CBS do fisco (migration 008) confere o que publica; o setes-api, só quando virar leitor
+  await assertServiceAuthorityIbscbsViewReadable(ctx.pool, ctx.fiscalDb)
   // CRED.E1.P1 (D-F45/D-F120 + D-NE224): o domínio da configuração fiscal por UF (migration 006 do núcleo) — esta API grava a credencial do
   // fornecedor. O boot NÃO exige o CSRT (sobe sem ele, para cadastrá-lo pela rota): a recusa por falta de credencial é da nfe-api (D-NE223)
   await assertFiscalCodeDomainsEnforced(ctx.pool)
