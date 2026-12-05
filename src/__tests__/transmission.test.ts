@@ -20,6 +20,9 @@ import {
   refreshOpenServiceTransmissions, getServiceFiscalView, readNfseXml, resetMunicipalTermsCache, NfseDeps, CEILING_LOOKUP_TIMEOUT_MS,
 } from '../nfse/transmission'
 import { webRef, refOf, WEB, webScope, itxLike } from './fixture-ref'   // NE-1a parte 2: a nota viaja inteira
+import { issuerOfAccessKey } from '../authority/access-key'
+import { certificateRootMismatch } from '../nfse/transmission'
+import { NfseErrorCodes } from '../nfse/error-codes'
 
 jest.mock('fiscal-api', () => {
   const actual = jest.requireActual('fiscal-api')
@@ -500,6 +503,129 @@ describe('cancelar no fisco — operação EM LINHA (D-F28)', () => {
     }
     expect(fiscal.openIssuer).not.toHaveBeenCalled()
     expect(adapter.registerEvent).not.toHaveBeenCalled()
+  })
+
+  describe('CNPJ.E6.P1 — raiz do A1 conferida antes do pedido (D-CJ24, D-CJ33, D-CJ28, D-CJ35, RF-NFS-15/16)', () => {
+    // a `KEY` do arquivo tem tpInsc 1 (não traz CNPJ): estes casos usam uma chave BEM FORMADA, com o emitente 12345678000195 (tpInsc 2)
+    const KEY_CNPJ = '41069022212345678000195000000000123202609210000123'
+    // CNPJ alfanumérico fictício (DV pelo `cnpjCheckDigits` do núcleo): raiz 12ABC345; o outro troca uma letra da raiz (12ABD345)
+    const ALNUM = '12ABC345000188'
+    const ALNUM_OTHER_ROOT = '12ABD345000100'
+    const KEY_ALNUM = `410690222${ALNUM}${KEY_CNPJ.slice(23)}`
+    const found = (value: string, kind: 'cnpj' | 'cpf' = 'cnpj') => ({ state: 'found', id: { kind, value }, sources: ['otherName-pj'] })
+    const openedWith = (holder: unknown) => ({ ...opened(), info: { ...opened().info, holder } })
+    const MISMATCH = NfseErrorCodes.FISCAL_CANCEL_CERT_ROOT_MISMATCH
+
+    /** O `followVoices` do bloco, com a chave BEM FORMADA (o N do núcleo real só sai com a tentativa lida em K). */
+    const followVoicesOf = (accessKey: string) => {
+      let kind: string | null = 'A'
+      ;(repo.insertTransmissionEvent as jest.Mock).mockImplementation(async (__itx: any, _a: number, _u: any, ev: any) => { kind = ev.kind; return 2 })
+      ;(repo.latestTransmission as jest.Mock).mockImplementation(async () => tx({ lastKind: kind, accessKey }))
+      return () => kind
+    }
+    const cancel = () => cancelServiceInvoiceAtAuthority(deps, A, webRef(A, INVOICE), 'cliente desistiu do serviço')
+
+    it('a chave destes casos traz o CNPJ do emitente (tpInsc 2); a do arquivo não traz', () => {
+      expect(KEY_CNPJ).toHaveLength(50)
+      expect(KEY_ALNUM).toHaveLength(50)
+      expect(fiscal.cnpjCheckDigits('12ABC3450001')).toBe('88')
+      expect(fiscal.cnpjCheckDigits('12ABD3450001')).toBe('00')
+      expect(issuerOfAccessKey(KEY_CNPJ)).toEqual({ tpInsc: '2', inscricao: CNPJ })
+      expect(issuerOfAccessKey(KEY_ALNUM)).toEqual({ tpInsc: '2', inscricao: ALNUM })
+      expect(issuerOfAccessKey(KEY)?.tpInsc).toBe('1')
+    })
+
+    it('(a) A1 de OUTRA raiz que a do emitente da nota → 409 na decisão, ANTES do K: nenhuma voz, fisco não chamado, saída da D-CJ28', async () => {
+      followVoicesOf(KEY_CNPJ)
+      ;(fiscal.openIssuer as jest.Mock).mockResolvedValue(openedWith(found('98765432000198')))
+      const err = await cancel().catch(e => e)
+      expect(err).toMatchObject({ statusCode: 409, code: MISMATCH })
+      expect(err.message).toMatch(/98765432/)
+      expect(err.message).toMatch(/12345678/)
+      expect(err.message).toMatch(/Emissor Nacional/)
+      expect(err.message).not.toMatch(/envie o A1/i)
+      expect(err.fields).toEqual([{ field: 'certificate', message: expect.stringMatching(/98765432.*12345678/) }])
+      expect(adapter.registerEvent).not.toHaveBeenCalled()
+      expect(kindsWritten()).toEqual([])
+    })
+
+    it('(b) A1 de outra filial da MESMA raiz → segue ao fisco (a regra do E0812 é a base do CNPJ)', async () => {
+      followVoicesOf(KEY_CNPJ)
+      ;(fiscal.openIssuer as jest.Mock).mockResolvedValue(openedWith(found('12345678000276')))
+      adapter.registerEvent.mockResolvedValue({ dhEvento: null, raw: {} })
+      await expect(cancel()).resolves.toMatchObject({ atAuthority: true })
+      expect(adapter.registerEvent).toHaveBeenCalledTimes(1)
+      expect(kindsWritten()).toEqual(['K', 'C'])
+    })
+
+    it('(c) raiz ALFANUMÉRICA: uma letra diferente na raiz do A1 → 409 na decisão (a letra conta como veio, nada normalizado)', async () => {
+      followVoicesOf(KEY_ALNUM)
+      ;(fiscal.openIssuer as jest.Mock).mockResolvedValue(openedWith(found(ALNUM_OTHER_ROOT)))
+      await expect(cancel()).rejects.toMatchObject({ statusCode: 409, code: MISMATCH })
+      expect(adapter.registerEvent).not.toHaveBeenCalled()
+      expect(kindsWritten()).toEqual([])
+    })
+
+    it('(d) titular que não fecha num CNPJ (none, conflict, unsupported, CPF, ausente) → a conferência não decide: segue ao fisco', async () => {
+      const holders = [
+        { state: 'none' },
+        { state: 'conflict', readings: [{ source: 'cn', id: { kind: 'cnpj', value: '98765432000198' } }, { source: 'otherName-pj', id: { kind: 'cnpj', value: CNPJ } }] },
+        { state: 'unsupported', source: 'serialNumber' },
+        found('12345678909', 'cpf'),
+        undefined,
+      ]
+      for (const holder of holders) {
+        jest.clearAllMocks()
+        followVoicesOf(KEY_CNPJ)
+        ;(fiscal.openIssuer as jest.Mock).mockResolvedValue(openedWith(holder))
+        adapter.registerEvent.mockResolvedValue({ dhEvento: null, raw: {} })
+        await expect(cancel()).resolves.toMatchObject({ atAuthority: true })
+        expect(adapter.registerEvent).toHaveBeenCalledTimes(1)
+      }
+    })
+
+    it('(e) A1 trocado entre a decisão e o preparo → 409 no preparo, N libera o K e nada vai ao fisco', async () => {
+      const kindNow = followVoicesOf(KEY_CNPJ)
+      ;(fiscal.openIssuer as jest.Mock)
+        .mockResolvedValueOnce(openedWith(found(CNPJ)))
+        .mockResolvedValueOnce(openedWith(found('98765432000198')))
+      await expect(cancel()).rejects.toMatchObject({ statusCode: 409, code: MISMATCH })
+      expect(adapter.registerEvent).not.toHaveBeenCalled()
+      expect(kindsWritten()).toEqual(['K', 'N'])
+      expect(kindNow()).toBe('N')
+    })
+
+    it('(f) cadastro trocado depois do upload (A1 e nota da raiz 12345678, autor do cadastro 98765432) → 409 pela letra da E0812, N libera o K', async () => {
+      followVoicesOf(KEY_CNPJ)
+      ;(fiscal.openIssuer as jest.Mock).mockResolvedValue(openedWith(found(CNPJ)))
+      erpM.entityFiscal.mockImplementation(async (_q: any, id: number) => (id === 1 ? { ...entity(1), cnpj: '98765432000198' } : entity(id)))
+      const err = await cancel().catch(e => e)
+      expect(err).toMatchObject({ statusCode: 409, code: MISMATCH })
+      expect(err.message).toMatch(/cadastro/)
+      expect(err.message).toMatch(/autor/)
+      expect(err.message).toMatch(/Emissor Nacional/)
+      expect(err.message).not.toMatch(/envie o A1/i)
+      expect(err.fields).toEqual([{ field: 'certificate', message: expect.stringMatching(/12345678.*98765432/) }])
+      expect(adapter.registerEvent).not.toHaveBeenCalled()
+      expect(kindsWritten()).toEqual(['K', 'N'])
+    })
+
+    it('certificateRootMismatch (função pura): as duas raízes só quando divergem; null quando batem ou quando não sabe', () => {
+      const info = (holder: unknown) => ({ holder } as any)
+      expect(certificateRootMismatch(info(found('98765432000198')), CNPJ)).toEqual({ certRoot: '98765432', otherRoot: '12345678' })
+      expect(certificateRootMismatch(info(found(CNPJ)), CNPJ)).toBeNull()
+      expect(certificateRootMismatch(info(found('12345678000276')), CNPJ)).toBeNull()                 // mesma raiz, outra filial
+      expect(certificateRootMismatch(info(found(ALNUM)), ALNUM)).toBeNull()                             // alfanumérico igual
+      expect(certificateRootMismatch(info(found(ALNUM_OTHER_ROOT)), ALNUM)).toEqual({ certRoot: '12ABD345', otherRoot: '12ABC345' })
+      expect(certificateRootMismatch(info(found('12abc345000188')), ALNUM)).toBeNull()                 // fora da forma canônica: não decide
+      for (const h of [{ state: 'none' }, { state: 'unsupported', source: 'der' }, { state: 'conflict', readings: [] }, found('12345678909', 'cpf'), undefined]) {
+        expect(certificateRootMismatch(info(h), '98765432000198')).toBeNull()
+      }
+      expect(certificateRootMismatch(info(found(CNPJ)), null)).toBeNull()
+      expect(certificateRootMismatch(info(found(CNPJ)), '')).toBeNull()
+      expect(certificateRootMismatch(info(found(CNPJ)), '123456780001')).toBeNull()                     // outro lado fora da forma
+      expect(certificateRootMismatch(null, CNPJ)).toBeNull()
+    })
   })
 })
 

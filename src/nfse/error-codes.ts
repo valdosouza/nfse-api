@@ -10,6 +10,12 @@ export const NfseErrorCodes = {
    * `RESOURCE_BUSY` fica só para a contenção ANTES do fisco ("tente de novo").
    */
   FISCAL_OUTCOME_NOT_RECORDED: 'FISCAL_OUTCOME_NOT_RECORDED',
+  /**
+   * CNPJ.E6.P1 (D-CJ24, D-CJ35): a raiz do CNPJ do titular do A1 não é a do emitente da nota (E0813 + E0812 — RF-NFS-15/16) ou a do
+   * autor do pedido (a letra da E0812 — RF-NFS-15). Conferido ANTES do pedido de cancelamento: o fisco recusaria e nada vai a ele.
+   * A saída é a da D-CJ28 (cancelar pelo Emissor Nacional). 409.
+   */
+  FISCAL_CANCEL_CERT_ROOT_MISMATCH: 'FISCAL_CANCEL_CERT_ROOT_MISMATCH',
 } as const
 
 export type NfseErrorCode = (typeof NfseErrorCodes)[keyof typeof NfseErrorCodes]

@@ -8,8 +8,9 @@ import {
   ServiceFiscalState, TransmissionEventKind, TransmissionSource, AuthorityEnvironment, AuthorityContext, Queryable, runShortCommand,
   tagAmbiguous, ambiguousCauseOf, invoiceRef, InvoiceRef, InvoiceScope, InvoiceTx, withInvoiceTx as withLockedInvoice,
   classifyAuthorityError, OUTCOME_KIND, EMITTER_FAILURE_CODES, unhandledOutcome, recordVoiceOnce, recordKindOnce, reserveCancelRequest, releaseCancelRequest,
-  parseXml,
+  parseXml, CNPJ_FORM,
 } from 'fiscal-api'
+import type { CertificateHolder } from 'fiscal-api'
 import type { TaxAuthorityAdapter, NfseQuery, MunicipalTerms } from '../authority/types'
 import fs from 'fs'
 import { buildDpsId, buildDpsXml, buildCancelEventXml, buildEventId, parseNfseXml, parseEventXml, parseNfseDeclaration, nfseDpsHasIbscbs } from '../authority/dps-builder'
@@ -266,6 +267,47 @@ export function normalizeCancelMotive(reason: string): string {
   const cut = m.slice(0, XMOTIVO_MAX)
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut          // o corte em 255 nunca parte um par (emoji)
 }
+
+/** Raiz do CNPJ (as 8 primeiras posições da forma canônica, letras como vieram — RF-NFS-15: "verificar apenas o CNPJ base"). */
+const CNPJ_ROOT_LENGTH = 8
+
+/**
+ * CNPJ.E6.P1 (D-CJ24, D-CJ35 — prompt_frente_cnpj_alfanumerico.md §13): a raiz do CNPJ do TITULAR do A1 (lido por consenso no núcleo —
+ * D-CJ6/D-CJ33, `CertificateInfo.holder`) contra a de outro CNPJ: o emitente embutido na chave da nota, ou o autor que vai no pedido.
+ * Devolve as duas raízes quando DIVERGEM; null quando batem OU quando não sabe — titular que não fecha num CNPJ (none, conflict,
+ * unsupported, CPF, ausente) ou o outro lado sem CNPJ na forma canônica: aí quem decide é o fisco (D-CJ24 (b)). Comparação EXATA, nada
+ * normalizado (a letra da raiz alfanumérica conta como veio).
+ */
+export function certificateRootMismatch(info: { holder?: CertificateHolder } | null | undefined, cnpj: string | null | undefined): { certRoot: string; otherRoot: string } | null {
+  const holder = info?.holder
+  if (!holder || holder.state !== 'found' || holder.id.kind !== 'cnpj' || !CNPJ_FORM.test(holder.id.value)) return null
+  if (typeof cnpj !== 'string' || !CNPJ_FORM.test(cnpj)) return null
+  const certRoot = holder.id.value.slice(0, CNPJ_ROOT_LENGTH)
+  const otherRoot = cnpj.slice(0, CNPJ_ROOT_LENGTH)
+  return certRoot === otherRoot ? null : { certRoot, otherRoot }
+}
+
+/** O CNPJ do emitente embutido na chave (tpInsc 2); null se a chave não traz CNPJ. */
+function accessKeyCnpj(accessKey: string): string | null {
+  const issuer = issuerOfAccessKey(accessKey)
+  return issuer?.tpInsc === '2' ? issuer.inscricao : null
+}
+
+/** 409 da conferência A1 × emitente da nota (D-CJ24) — a saída da D-CJ28. */
+const certRootNotOfIssuer = (m: { certRoot: string; otherRoot: string }) =>
+  new HttpError(409, `O certificado A1 deste estabelecimento (raiz do CNPJ ${m.certRoot}) não é do emitente desta NFS-e (raiz ${m.otherRoot}) — ` +
+    'o fisco recusaria o cancelamento. Cancele pelo Emissor Nacional com o acesso ou o certificado do emitente da nota ' +
+    '(o A1 deste estabelecimento segue o CNPJ do cadastro de hoje)',
+  [{ field: 'certificate', message: `Raiz do CNPJ do A1 ${m.certRoot} ≠ raiz do emitente da nota ${m.otherRoot}` }],
+  NfseErrorCodes.FISCAL_CANCEL_CERT_ROOT_MISMATCH)
+
+/** 409 da conferência A1 × autor do pedido (a letra da E0812 — D-CJ35) — a mesma saída. */
+const certRootNotOfAuthor = (m: { certRoot: string; otherRoot: string }) =>
+  new HttpError(409, `O CNPJ do cadastro deste estabelecimento (raiz ${m.otherRoot}), que assina o pedido como autor, não tem a raiz do ` +
+    `certificado A1 (raiz ${m.certRoot}) — o fisco recusaria o cancelamento. Cancele pelo Emissor Nacional com o acesso ou o certificado ` +
+    'do emitente da nota',
+  [{ field: 'certificate', message: `Raiz do CNPJ do A1 ${m.certRoot} ≠ raiz do autor do pedido ${m.otherRoot}` }],
+  NfseErrorCodes.FISCAL_CANCEL_CERT_ROOT_MISMATCH)
 
 function buildSignedCancel(accessKey: string, reason: string, dhEvento: string, environment: AuthorityEnvironment, cnpjAutor: string, opened: OpenedIssuer): { xml: string; xMotivo: string } {
   const xMotivo = normalizeCancelMotive(reason)
@@ -928,7 +970,10 @@ export async function cancelServiceInvoiceAtAuthority(deps: NfseDeps, actor: Use
     // da transmissão) — sem ela o DELETE do A1 contava as vivas antes do K e apagava o certificado com o pedido em curso.
     // Gates do delta de 2026-10-04: e confere o A1 SOB essa trava, logo ANTES do K (A1 ausente/vencido/ilegível = 409 sem K —
     // o K→N deixava uma janela: processo caído entre os dois = K vivo sem A1, o estado que a guarda do DELETE impede)
-    await openIssuer(estDeps(deps), institutionId, SERVICE_MODEL, { conn, forUpdate: true, schemaName: s })
+    const lockedIssuer = await openIssuer(estDeps(deps), institutionId, SERVICE_MODEL, { conn, forUpdate: true, schemaName: s })
+    // CNPJ.E6.P1 (D-CJ24, D-CJ35): A1 de OUTRA raiz que a do emitente da nota nunca cancela (E0812/E0813 — RF-NFS-15/16) — 409 sem K
+    const issuerMismatch = certificateRootMismatch(lockedIssuer.info, accessKeyCnpj(tx.accessKey))
+    if (issuerMismatch) throw certRootNotOfIssuer(issuerMismatch)
     const zone = await erp.institutionZone(conn, s, institutionId)
     const dhEvento = nowIsoIn(zone)
     // a RESERVA (K, fato NOSSO — dh NULL) é peça do núcleo (`reserveCancelRequest`): o escritor desta família cabe nela porque a lista
@@ -955,8 +1000,15 @@ export async function cancelServiceInvoiceAtAuthority(deps: NfseDeps, actor: Use
   const warnings: string[] = []
   try {
     opened = await openIssuer(estDeps(deps), institutionId, SERVICE_MODEL, { schemaName: actor.schemaName })
+    // CNPJ.E6.P1: o A1 aberto AQUI (fora da trava) é o que assina — conferido de novo contra o emitente da nota (troca entre a decisão e o preparo)
+    const issuerMismatch = certificateRootMismatch(opened.info, accessKeyCnpj(tx.accessKey!))
+    if (issuerMismatch) throw certRootNotOfIssuer(issuerMismatch)
     ctx = ctxFor(opened, tx.environment)
     identity = (await buildEmitter(deps.pool, s, institutionId)).identity
+    // D-CJ35 (a letra da E0812, RF-NFS-15): a base do `CNPJAutor` tem de ser a do A1 que assina. No `main` o autor é o cadastro: cadastro
+    // trocado depois do upload do A1 = recusa aqui, ANTES do pedido (o N libera o K). Com o autor pela chave (D-CJ25) coincide com a de cima
+    const authorMismatch = certificateRootMismatch(opened.info, identity.cnpj)
+    if (authorMismatch) throw certRootNotOfAuthor(authorMismatch)
     // prazo do PAM: AVISO — a recusa definitiva é a do fisco (D-N15)
     const terms = await termsWithin(deps.adapter, ctx, identity.cMunEmi)      // ≤ 3 s com o K reservado (gates R4)
     const cancelDays = Number(terms?.cancelDays)
