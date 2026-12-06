@@ -9,6 +9,7 @@ import { sortearFatia, agenda, MISTURA_PADRAO, Fatia } from '../../scripts/carga
 import { acharDuplicados, LinhaTentativa } from '../../scripts/carga/duplicados'
 import { reescreverSchema, comandosDoDump, semColunas } from '../../scripts/carga/reescrita-schema'
 import { cnpjSintetico } from '../../scripts/carga/cnpj-sintetico'
+import { linhaInstituicao, ORIGEM_CADASTROS_CARGA } from '../../scripts/carga/instituicao'
 import {
   assertPortaCarga, assertPastaCarga, assertStorageNaPasta, assertSchemaCarga, portaDoEnvArquivo, MARCADOR,
 } from '../../scripts/carga/cercas'
@@ -106,6 +107,15 @@ describe('carga — catálogos sem as colunas GERADAS do destino (sql/77 do sete
     expect(semColunas(linhas, new Set(['i18n_key_live']))).toEqual([{ id: 1, i18n_key: 'orders' }, { id: 2, i18n_key: 'x' }])
     expect(semColunas(linhas, new Set())).toEqual(linhas)
     expect(linhas[0]).toHaveProperty('i18n_key_live')
+  })
+})
+
+describe('carga — instituição do central sintético com a origem dos cadastros (072/081 do setes-api; DEPLOY.E3.P2.T4)', () => {
+  it('leva source_kind no domínio do CHECK (W/D) — a coluna é NOT NULL sem padrão', () => {
+    const l = linhaInstituicao(7, 'setes_carga_0006', '2026-12-06 12:00:00')
+    expect(l).toEqual({ id: 7, schema_name: 'setes_carga_0006', source_kind: 'W', active: 'S',
+      created_at: '2026-12-06 12:00:00', updated_at: '2026-12-06 12:00:00', deleted: 'N' })
+    expect(['W', 'D']).toContain(ORIGEM_CADASTROS_CARGA)
   })
 })
 

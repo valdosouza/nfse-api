@@ -30,6 +30,7 @@ import { cnpjSintetico } from './cnpj-sintetico'
 import { assertPortaCarga, assertSchemaCarga, portaDoEnvArquivo, PORTA_PRODUCAO_DEV } from './cercas'
 import { lerEstado, gravarEstado, EstadoCarga, LicenciadoCarga } from './estado'
 import { binDir } from './mariadb-descartavel'
+import { linhaInstituicao } from './instituicao'
 
 export const MOLDE = 'setes_setes'
 const CARGA_CENTRAL = 'setes_central'                // o central SINTÉTICO da 3307 (o nome é o que o código do produto lê)
@@ -258,7 +259,7 @@ export async function semear(raiz: string, n: number): Promise<EstadoCarga> {
     const ts = agora()
     const entidades: Linha[] = [{ id: 1, name_company: 'SETES (CARGA)', nick_trade: 'SETES', created_at: ts, updated_at: ts, deleted: 'N' }]
     const empresas: Linha[] = [{ id: 1, cnpj: cnpjSintetico(1), created_at: ts, updated_at: ts, deleted: 'N' }]
-    const instituicoes: Linha[] = [{ id: 1, schema_name: 'setes_carga_setes', active: 'S', created_at: ts, updated_at: ts, deleted: 'N' }]
+    const instituicoes: Linha[] = [linhaInstituicao(1, 'setes_carga_setes', ts)]
     const enderecos: Linha[] = []
     const usuarios: Linha[] = []
     const vinculos: Linha[] = []
@@ -267,7 +268,7 @@ export async function semear(raiz: string, n: number): Promise<EstadoCarga> {
     for (const l of todos) {
       entidades.push({ id: l.institutionId, name_company: `EMITENTE CARGA ${l.institutionId}`, nick_trade: `CARGA ${l.institutionId}`, created_at: ts, updated_at: ts, deleted: 'N' })
       empresas.push({ id: l.institutionId, cnpj: l.cnpj, im: String(l.institutionId), created_at: ts, updated_at: ts, deleted: 'N' })
-      instituicoes.push({ id: l.institutionId, schema_name: l.schema, active: 'S', created_at: ts, updated_at: ts, deleted: 'N' })
+      instituicoes.push(linhaInstituicao(l.institutionId, l.schema, ts))
       enderecos.push(endereco(l.institutionId))
       entidades.push({ id: l.userId, name_company: `ADMIN CARGA ${l.institutionId}`, nick_trade: '', created_at: ts, updated_at: ts, deleted: 'N' })
       usuarios.push({ id: l.userId, active: 'S', created_at: ts, updated_at: ts, deleted: 'N' })
