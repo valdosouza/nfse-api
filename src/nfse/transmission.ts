@@ -29,6 +29,7 @@ import {
 } from './repository'
 import { toTsString } from '../authority/dps-builder'
 import { readFiscalIbscbs, recordIbscbsValues } from './ibscbs-values'
+import { reportAmbiguousAlarm } from '../alarm/ambiguous-alarm'
 
 /**
  * COMPOSIÇÃO DA NFS-e na nfse-api (F1 da extração fiscal — prompt_apis_fiscais_isoladas.md §12/§14).
@@ -624,11 +625,14 @@ export function logAmbiguousFiscal(
   at: { institutionId: number; invoiceId: number; attempt?: number | null; lastKind?: string | null }, err: unknown,
 ): void {
   if (!(err instanceof HttpError) || err.code !== ErrorCodes.FISCAL_AUTHORITY_UNKNOWN_RESPONSE) return
+  const cause = ambiguousCauseOf(err)
   logger.error('Fisco ambíguo persistente: a nota não pôde ser concluída no fisco',
     // D-F94 (= Q-F100 (b)) → D-F98 (= Q-F104 (b), Valdo 2026-10-11): só o CÓDIGO + a CAUSA da lista FECHADA (`ambiguousCauseOf`) —
     // nunca texto da mensagem/resposta: a máscara de dígitos da D-F94 deixava passar as LETRAS de um CNPJ alfanumérico (R18-01)
     { origin, institutionId: at.institutionId, invoiceId: at.invoiceId, attempt: at.attempt ?? null, lastKind: at.lastKind ?? null,
-      code: err.code, reason: ambiguousCauseOf(err) })
+      code: err.code, reason: cause })
+  // DEPLOY.E2.P2.T1 (D-F260): o aviso ao suporte pela mesa, com a MESMA causa do log — sem esperar o envio
+  reportAmbiguousAlarm(origin, at, err.code, cause)
 }
 
 export async function refreshServiceTransmission(

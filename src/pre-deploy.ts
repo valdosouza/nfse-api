@@ -13,6 +13,7 @@ import { readBuildCheck, assertBuildCurrent } from './build-info'
 import { isProductionEnv } from './environment'
 import { scanOldLayout } from './nfse/xml-layout-migration'
 import { refreshWorkerEnabled } from './worker/refresh-worker'
+import { assertOpsAlertConfigured } from './alarm/ops-alert'
 
 export interface PreDeployItem {
   item: string
@@ -72,6 +73,8 @@ export function preDeployConfigItems(env: NodeJS.ProcessEnv, opts: PreDeployOpti
       return `versão atual ${ring.currentVersion}`
     }),
     check('chave pública do JWT', production, () => { ProductTokenVerifier.fromEnv(env); return 'carregada (D-F13)' }),
+    // DEPLOY.E2.P2 (D-F259): o boot recusa subir em produção sem as seis variáveis do alarme ao suporte — o pre-deploy diz antes
+    check('alerta ao suporte (D-F259)', production, () => assertOpsAlertConfigured(env)),
     check('STORAGE_PATH', production, () => {
       // DEPLOY.E1.P3 (D-F241): a MESMA raiz que o serviço usa — critério do núcleo (`fiscalStorageRootFromEnv`): em produção
       // `STORAGE_PATH` obrigatório e absoluto; fora dela, `STORAGE_PATH` resolvido ou `<cwd>/storage`. O pacote 2.0.0 NUNCA cria a raiz

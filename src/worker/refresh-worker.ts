@@ -3,6 +3,7 @@ import type { NfseDeps, Actor, RefreshRunReport } from '../nfse/transmission'
 import { refreshOpenServiceTransmissions, PASS_INTERFACES, REFRESH_MIN_MINUTES } from '../nfse/transmission'
 import { turnedServiceEstablishments, serviceEstablishmentStillTurned, TurnedServiceEstablishment } from '../facts/service-facts'
 import { isProductionEnv } from '../environment'
+import type { AlarmDesk } from '../alarm/alarm-desk'
 
 /**
  * WORKER DO RODÍZIO (D-F239 — fim do `runningRefresh` em memória do setes-api): um TEMPORIZADOR em cada instância da nfse-api que passa
@@ -38,10 +39,12 @@ export interface RefreshWorkerDeps {
   licensed: (who: TurnedServiceEstablishment, keys: readonly string[]) => Promise<string[]>
   /** A passada da rota (a mesma função). */
   pass: (actor: Actor, opts: { terminal: number; interfaces: readonly string[]; liveOnlyInterfaces: readonly string[] }) => Promise<RefreshRunReport>
+  /** DEPLOY.E2.P2.T5 (D-F263): a mesa de alarmes do processo — só as FALHAS (`PASS_FAILED`, `RUN_FAILED`) vão a ela; sem mesa, só o log. */
+  alarms?: AlarmDesk
 }
 
 /** As peças reais: os leitores da fonte de fatos, o `licensedKeys` do núcleo e a passada da composição. */
-export function refreshWorkerDeps(deps: NfseDeps): RefreshWorkerDeps {
+export function refreshWorkerDeps(deps: NfseDeps & { alarms?: AlarmDesk }): RefreshWorkerDeps {
   return {
     establishments: () => turnedServiceEstablishments(deps.pool, (institutionId, err) =>
       logger.error('Worker do rodízio: estabelecimento com schema inválido no cadastro — fica fora da rodada', {
@@ -50,6 +53,7 @@ export function refreshWorkerDeps(deps: NfseDeps): RefreshWorkerDeps {
     stillTurned: who => serviceEstablishmentStillTurned(deps.pool, who),
     licensed: (who, keys) => access.licensedKeys(deps.pool, who, keys),
     pass: (actor, opts) => refreshOpenServiceTransmissions(deps, actor, opts),
+    alarms: deps.alarms,
   }
 }
 
@@ -77,6 +81,11 @@ export function refreshWorkerEnabled(env: NodeJS.ProcessEnv = process.env): bool
 
 const errOf = (err: unknown): { code: string | null; message: string } =>
   err instanceof HttpError ? { code: err.code ?? null, message: err.message } : { code: null, message: err instanceof Error ? err.message : String(err) }
+/** O código do erro para o ALARME, de qualquer erro com `code` (o do banco — `ER_*`, `ECONNREFUSED` — é a causa típica da falha). */
+const alarmCodeOf = (err: unknown): string => {
+  const code = (err as { code?: unknown } | null)?.code
+  return code === undefined || code === null || code === '' ? '—' : String(code)
+}
 
 export class RefreshWorker {
   private timer: NodeJS.Timeout | undefined
@@ -121,6 +130,11 @@ export class RefreshWorker {
         logger.error('Worker do rodízio: a passada do estabelecimento falhou — segue para o próximo', {
           code: 'REFRESH_WORKER_PASS_FAILED', institutionId: est.institutionId, errCode: error.code, err: error.message,
         })
+        this.alarm(`REFRESH_WORKER_PASS_FAILED|${est.institutionId}`, `a passada do rodízio falhou — institution ${est.institutionId}`, [
+          'A passada do worker do rodízio falhou neste estabelecimento e seguiu para o próximo (D-F263): as notas dele não foram consultadas.',
+          '', `Institution: ${est.institutionId}`, `Código do erro (última ocorrência): ${alarmCodeOf(err)}`,
+          '', 'Veja o log da nfse-api com o código REFRESH_WORKER_PASS_FAILED e a institution acima.',
+        ])
         out.push({ institutionId: est.institutionId, error })
       }
     }
@@ -148,12 +162,24 @@ export class RefreshWorker {
     this.timer = undefined
   }
 
+  /** DEPLOY.E2.P2.T5 (D-F260, D-F263): o aviso pela mesa — por institution e código, 1ª vez e resumo a cada 6 h. Não espera o envio. */
+  private alarm(key: string, subject: string, lines: string[]): void {
+    if (this.deps.alarms) void this.deps.alarms.occur('WORKER', key, { subject, lines })
+  }
+
   private schedule(): void {
     if (this.stopped || this.timer || this.running) return
     this.timer = setTimeout(() => {
       this.timer = undefined
       this.running = this.runOnce()
-        .catch(err => logger.error('Worker do rodízio: a rodada falhou (lista dos estabelecimentos)', { code: 'REFRESH_WORKER_RUN_FAILED', err: errOf(err).message }))
+        .catch(err => {
+          logger.error('Worker do rodízio: a rodada falhou (lista dos estabelecimentos)', { code: 'REFRESH_WORKER_RUN_FAILED', err: errOf(err).message })
+          this.alarm('REFRESH_WORKER_RUN_FAILED', 'a rodada do rodízio falhou', [
+            'A rodada do worker do rodízio falhou antes de percorrer os estabelecimentos (a lista não foi lida — D-F263): nenhuma nota foi consultada.',
+            '', `Código do erro (última ocorrência): ${alarmCodeOf(err)}`,
+            '', 'Veja o log da nfse-api com o código REFRESH_WORKER_RUN_FAILED.',
+          ])
+        })
         .finally(() => { this.running = null; this.schedule() })
     }, this.intervalMs)
     this.timer.unref()

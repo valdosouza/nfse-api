@@ -4,12 +4,16 @@ import {
 import type { NfseDeps } from './nfse/transmission'
 import type { TaxAuthorityAdapter } from './authority/types'
 import { adnAdapter } from './authority/adn'
+import type { AlarmDesk } from './alarm/alarm-desk'
 
 /**
  * Dependências do serviço (montadas UMA vez no boot; os testes montam as suas). Nada de estado de
  * CONTROLE aqui — só recursos (pool, anel de chaves, storage, verificador do JWT, adaptador).
+ * A mesa de alarmes (`alarms`, DEPLOY.E2.P2) guarda só a contagem para avisar o suporte — não controla nada; só o boot a monta
+ * (scripts e suítes ao vivo ficam sem ela: nenhum e-mail).
  */
 export interface AppContext extends NfseDeps {
+  alarms?:     AlarmDesk
   db:          FiscalDbConfig
   verifier:    ProductTokenVerifier
   corsOrigins: string[]
@@ -42,5 +46,6 @@ export function contextFromEnv(env: NodeJS.ProcessEnv = process.env, overrides: 
     verifier: overrides.verifier ?? ProductTokenVerifier.fromEnv(env),
     corsOrigins: overrides.corsOrigins ?? String(env.CORS_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean),
     checkIdentity: overrides.checkIdentity ?? true,
+    ...(overrides.alarms ? { alarms: overrides.alarms } : {}),
   }
 }

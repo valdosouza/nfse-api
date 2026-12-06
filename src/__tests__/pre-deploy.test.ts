@@ -40,6 +40,9 @@ function prodEnv(over: Record<string, string | undefined> = {}): NodeJS.ProcessE
     JWT_PUBLIC_KEY_PATH: pem,
     STORAGE_PATH: storage,
     PORT: '3002',
+    // DEPLOY.E2.P2 (D-F259): as seis do alarme ao suporte — sem elas o item 'alerta ao suporte (D-F259)' bloqueia em produção
+    SMTP_HOST: 'smtp.exemplo.invalid', SMTP_PORT: '587', SMTP_USER: 'alerta@exemplo.invalid', SMTP_PASSWORD: 'falsa',
+    SMTP_FROM: 'alerta@exemplo.invalid', OPS_ALERT_EMAIL: 'suporte@exemplo.invalid',
     ...over,
   }
 }

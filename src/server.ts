@@ -13,11 +13,19 @@ import { readBuildCheck, assertBuildCurrent } from './build-info'
 import { isProductionEnv } from './environment'
 import { warmFiscalStorageAtBoot } from './storage-warm'
 import { RefreshWorker, refreshWorkerDeps, refreshWorkerEnabled } from './worker/refresh-worker'
+import { AlarmDesk } from './alarm/alarm-desk'
+import { assertOpsAlertConfigured, createOpsAlert } from './alarm/ops-alert'
+import { installAmbiguousAlarm } from './alarm/ambiguous-alarm'
+import { A1ExpiryWatch } from './alarm/a1-expiry'
 
 async function main(): Promise<void> {
   // D-F222 (achado 3d do gate): versão do núcleo + selo do dist ANTES de qualquer migration (dist de outro commit = não sobe)
   logger.info(assertBuildCurrent(readBuildCheck(), __filename.endsWith('.js'), isProductionEnv(process.env.NODE_ENV)))
-  const ctx = contextFromEnv()
+  // DEPLOY.E2.P2 (D-F259): o alarme ao suporte — em produção sem as seis variáveis o boot recusa, ANTES das migrations
+  logger.info(`Alerta ao suporte (D-F259): ${assertOpsAlertConfigured(process.env)}`)
+  // a mesa de alarmes do processo: UMA, aqui, e a mesma em todo lugar que alarma (D-F260/D-F262 — o teto é por instância)
+  const alarms = new AlarmDesk({ send: createOpsAlert(process.env) })
+  const ctx = contextFromEnv(process.env, { alarms })
   logger.info(`CORS (origens do app — D-F146): ${assertCorsOrigins(ctx.corsOrigins, process.env.NODE_ENV)}`)
   // D-F252: a variável do worker é lida ANTES das migrations — valor desconhecido derruba o boot cedo
   const workerOn = refreshWorkerEnabled(process.env)
@@ -48,11 +56,15 @@ async function main(): Promise<void> {
   if (ctx.keyring.currentVersion === null) logger.warn('FISCAL_MASTER_KEYS ausente — os segredos cifrados (A1 e senha SMTP) não abrem (operações fiscais respondem 503) até configurar')
   // D-F250: a 1ª prova da chave (abre UM segredo guardado por versão — D-F243) roda ANTES de ouvir a porta: não há health "sem prova".
   // Falhou = sobe assim mesmo com masterKey=false e o motivo no log. Depois, a cada 5 minutos (D-F245/D-F251).
+  // DEPLOY.E2.P2.T1: o alarme do ambíguo instalado antes de qualquer consulta (a prova da chave e a porta vêm depois)
+  installAmbiguousAlarm(alarms)
   const keyProof = new KeyProof(ctx)
   logger.info(`Prova da chave-mestra na partida (D-F243): ${await keyProof.run() ? 'ok' : 'FALHOU — /v1/health com masterKey=false (ver o log)'}`)
   keyProof.start()
   const port = Number(process.env.PORT ?? 3002)
   createApp(ctx, keyProof).listen(port, () => logger.info(`nfse-api ouvindo na porta ${port}`, { fiscalDb: ctx.fiscalDb }))
+  // DEPLOY.E2.P2.T2 (D-F261): o vencimento do A1 pela data gravada — na partida e a cada 24 h, depois de ouvir a porta (não a segura)
+  new A1ExpiryWatch(ctx.pool, alarms).start()
   // D-F239/D-F252: o worker do rodízio (REFRESH_MIN_MINUTES depois de cada rodada, só habilitações viradas) — ligado só em produção, salvo a variável
   if (workerOn) {
     new RefreshWorker(refreshWorkerDeps(ctx)).start()
