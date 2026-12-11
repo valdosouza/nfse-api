@@ -433,8 +433,9 @@ d('GATE ADVERSARIAL — delta da Rodada 4 (D-F36…D-F40) — banco real (répli
     const COPY = ['tb_establishment_issuer', 'tb_establishment_certificate', 'tb_invoice_service_dps', 'tb_invoice_service_transmission', 'tb_invoice_service_transmission_event']
     const copyFrom = async (table: string, where = '1=1') => {
       await admin.query(`INSERT INTO \`${ADV_DB}\`.${table} SELECT * FROM fiscal_api.${table} WHERE ${where}`)
-      // D-F231: a habilitação chega RÉPLICA, como a origem ERA antes da janela da F2a (o real foi virado em 2026-10-14/15)
-      if (table === 'tb_establishment_issuer') await admin.query(`UPDATE \`${ADV_DB}\`.tb_establishment_issuer SET cutover_at = NULL WHERE ${where}`)
+      // D-F231: a habilitação SE chega RÉPLICA, como a origem ERA antes da janela da F2a (o real foi virado em 2026-10-14/15); 55/65 nascem
+      // virados pela API (D-NE10 (a), D-F42) e ficam como no real (DEPLOY.E1.P4.T3)
+      if (table === 'tb_establishment_issuer') await admin.query(`UPDATE \`${ADV_DB}\`.tb_establishment_issuer SET cutover_at = NULL WHERE (${where}) AND model = 'SE'`)
     }
     const advIssuer = async (inst: number) => (await qa(`SELECT DATE_FORMAT(cutover_at, '%Y-%m-%d %H:%i:%s') AS c, deleted, environment, serie, dps_last_number AS n
                                                            FROM tb_establishment_issuer WHERE tb_institution_id = ? AND model = 'SE'`, [inst]))[0] ?? null
@@ -448,8 +449,8 @@ d('GATE ADVERSARIAL — delta da Rodada 4 (D-F36…D-F40) — banco real (répli
         expect(await cols(ADV_DB)).toBe(await cols('fiscal_api'))
         await copyFrom(t)
       }
-      // D-F231: a cópia nasce RÉPLICA como a origem ERA antes da janela da F2a (o real foi virado em 2026-10-14/15)
-      await admin.query(`UPDATE \`${ADV_DB}\`.tb_establishment_issuer SET cutover_at = NULL`)
+      // D-F231: a cópia nasce com a SE RÉPLICA como a origem ERA antes da janela da F2a (o real foi virado em 2026-10-14/15); 55/65 como no real
+      await admin.query(`UPDATE \`${ADV_DB}\`.tb_establishment_issuer SET cutover_at = NULL WHERE model = 'SE'`)
       await trimToOrigin(admin, ADV_DB, SCHEMA)                    // …e só com o que a origem conhece (sem as vidas de depois da virada)
       advPool = createFiscalPool({ ...ctx.db, database: ADV_DB })                                   // D-F53: ataque com o SERVIÇO
       ctxAdv = { ...ctx, pool: advPool, fiscalDb: ADV_DB, checkIdentity: false }

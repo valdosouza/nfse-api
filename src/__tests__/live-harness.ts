@@ -134,10 +134,13 @@ export async function disposableFiscalDb(root: string, name: string, opts: { tur
   for (const t of copyTables) await admin.query(`INSERT INTO \`${name}\`.${t} SELECT * FROM \`${real}\`.${t}`)
   // D-F231: o estado da virada da CÓPIA é o que a suíte PEDE, nunca herdado do real. As suítes nasceram com o real como RÉPLICA (cutover_at
   // NULL); a JANELA da F2a (2026-10-14/15) virou o real → com `turned: false` a cópia herdava a virada e as suítes da cerca caíam. Agora:
-  // `turned: true` = toda habilitação virada; `turned: false` = toda habilitação RÉPLICA (cutover_at NULL) — o estado de antes da virada.
+  // `turned: true` = toda habilitação virada; `turned: false` = toda habilitação SE RÉPLICA (cutover_at NULL) — o estado de antes da virada
+  // da SE (vale também para uma SE que nasceu pela API, como a da institution 98: nenhuma suíte a usa).
+  // Só a SE: 55/65 nascem virados pela API (D-NE10 (a), D-F42 — não existe virada de 55/65) e ficam como no real. Zerar todas criava na
+  // cópia a "réplica 55" que o `migrate:setes` recusa pela D-F42 (a 55 da institution 98, da nfe-api, desde 2026-11-22 — DEPLOY.E1.P4.T3).
   if (opts.turned) await admin.query(`UPDATE \`${name}\`.tb_establishment_issuer SET cutover_at = NOW() WHERE cutover_at IS NULL`)
   else {
-    await admin.query(`UPDATE \`${name}\`.tb_establishment_issuer SET cutover_at = NULL WHERE cutover_at IS NOT NULL`)
+    await admin.query(`UPDATE \`${name}\`.tb_establishment_issuer SET cutover_at = NULL WHERE cutover_at IS NOT NULL AND model = 'SE'`)
     await trimToOrigin(admin, name, erpSchema)
   }
   const cfg: FiscalDbConfig = { ...base, database: name }              // D-F53: o ataque com o usuário do SERVIÇO

@@ -197,8 +197,8 @@ const realCertFp = async () => (await rq(`SELECT fingerprint256 AS fp FROM \`${R
 async function restoreIssuerFromReal(): Promise<void> {
   await w(`DELETE FROM \`${COPY}\`.tb_establishment_issuer WHERE tb_institution_id = ?`, [INST])
   await w(`INSERT INTO \`${COPY}\`.tb_establishment_issuer SELECT * FROM \`${REAL}\`.tb_establishment_issuer WHERE tb_institution_id = ?`, [INST])
-  // D-F231: a origem destas suítes é a RÉPLICA (o real foi VIRADO na janela da F2a, 2026-10-14/15) — a cópia volta réplica
-  await w(`UPDATE \`${COPY}\`.tb_establishment_issuer SET cutover_at = NULL WHERE tb_institution_id = ?`, [INST])
+  // D-F231: a origem destas suítes é a RÉPLICA (o real foi VIRADO na janela da F2a, 2026-10-14/15) — a SE da cópia volta réplica; 55/65 como no real (D-NE10 (a), DEPLOY.E1.P4.T3)
+  await w(`UPDATE \`${COPY}\`.tb_establishment_issuer SET cutover_at = NULL WHERE tb_institution_id = ? AND model = 'SE'`, [INST])
 }
 const restoreCertFromReal = () =>
   w(`REPLACE INTO \`${COPY}\`.tb_establishment_certificate SELECT * FROM \`${REAL}\`.tb_establishment_certificate WHERE tb_institution_id = ?`, [INST])
@@ -525,19 +525,27 @@ d('GATE ADVERSARIAL r6 — re-prova final do delta do retrabalho 2 (cópia desca
   describe('E. [LOW, corrigido] `migrate:setes` — depois do commit nada nega o commit (falha da conferência de XML vira AVISO)', () => {
     afterAll(async () => { await restoreIssuerFromReal(); await restoreCertFromReal() })
     const mig: any = {}
-    it('cenário: STORAGE_PATH com a pasta do CNPJ trocada por um ARQUIVO (ENOTDIR na conferência) — re-sincronia COMMITA e AVISA; `--cutover --dry-run` (D-F44: o ato real escreve no ERP) também só AVISA', async () => {
+    it('cenário: o CNPJ do A1 da CÓPIA fora da forma (o arquivo fiscal recusa a pasta na conferência — "CNPJ inválido") — re-sincronia COMMITA e AVISA; `--cutover --dry-run` (D-F44: o ato real escreve no ERP) também só AVISA', async () => {
       await purge([X, Z]); await restoreIssuerFromReal(); await restoreCertFromReal()
-      const broken = path.join(tmpRoot, 'storage-quebrado')
-      fs.mkdirSync(broken, { recursive: true })
-      fs.writeFileSync(path.join(broken, CNPJ), 'nao sou pasta')
+      // DEPLOY.E1.P4.T3 (Valdo, 2026-12-11, "(a) CNPJ fora da forma"): o cenário antigo — a pasta do CNPJ trocada por um ARQUIVO (ENOTDIR) —
+      // deixou de lançar no núcleo ≥ 2.0.0 (D-F241: o `find` olha `<cnpj>/[H/]nfse` com `existsSync`, e `subdirs`/`isFile` não lançam; vira
+      // "XML ausente"). O `find` ainda lança pela FORMA da chave (série, ambiente, zona, CNPJ — `envRoot`, D-CJ2); o CNPJ é a única que se
+      // provoca pelo A1, sem tocar tentativa nem DPS: o A1 da CÓPIA ganha um CNPJ fora da forma (o `afterAll` devolve o do real). A
+      // re-sincronia não regrava o A1: o cofre em arquivo da origem foi aposentado na virada (D-F232). Sem cofre ausente ou sem chave da
+      // institution na cópia, o aviso não sai e o teste cai alto.
+      const storage = path.join(tmpRoot, 'storage-conferencia')
+      fs.mkdirSync(storage, { recursive: true })
+      await w(`UPDATE tb_establishment_certificate SET cnpj = '07742094/00011' WHERE tb_institution_id = ?`, [INST])
       // re-sincronia: a origem VENCE nos campos mutáveis — a série adulterada na cópia volta à do ERP se o commit acontecer
       await w(`UPDATE tb_establishment_issuer SET serie = '777' WHERE tb_institution_id = ? AND model = 'SE'`, [INST])
-      const rs = runScript('migrate:setes', [], { ...copyEnv(), STORAGE_PATH: broken })
+      const rs = runScript('migrate:setes', [], { ...copyEnv(), STORAGE_PATH: storage })
       mig.resync = { status: rs.status, msg: rs.out.match(/FALHA[^\n]*/)?.[0]?.slice(0, 140), serieDepois: (await issuerOfCopy())?.serie }
       await restoreIssuerFromReal()
-      const ct = runScript('migrate:setes', ['--cutover', String(INST), '--confirmo-setes-api-parado', '--dry-run'], { ...ownerEnv(), STORAGE_PATH: broken })   // D-F44: só ensaio contra o ERP real
+      const ct = runScript('migrate:setes', ['--cutover', String(INST), '--confirmo-setes-api-parado', '--dry-run'], { ...ownerEnv(), STORAGE_PATH: storage })   // D-F44: só ensaio contra o ERP real
       mig.cutover = { status: ct.status, msg: ct.out.match(/FALHA[^\n]*/)?.[0]?.slice(0, 140), viradaDepois: (await issuerOfCopy())?.c }
-      mig.xmlWarning = /conferência de XML NÃO concluída/.test(rs.out) && /conferência de XML NÃO concluída/.test(ct.out)
+      // o aviso é o da EXCEÇÃO provocada — este CNPJ, nesta cópia —, não um "XML ausente" nem o A1 de outra institution
+      const warned = (out: string) => /conferência de XML NÃO concluída \(CNPJ inválido para o arquivo fiscal: 07742094\/00011\)/.test(out)
+      mig.xmlWarning = warned(rs.out) && warned(ct.out)
       // eslint-disable-next-line no-console
       console.log('[adv-r6] migrate:setes com falha DEPOIS do commit', JSON.stringify(mig))
       for (const r of [mig.resync, mig.cutover]) {

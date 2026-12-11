@@ -229,8 +229,12 @@ d('GATE ADVERSARIAL F1 — banco real + fisco falso', () => {
     privPem = fs.readFileSync(path.resolve(ROOT, process.env.DEV_JWT_PRIVATE_KEY_PATH ?? '../setes-api/secrets/jwt/setes-api.private.pem'), 'utf8')
     pubPem = fs.readFileSync(path.resolve(ROOT, process.env.JWT_PUBLIC_KEY_PATH!), 'utf8')
 
+    // D-F231: a pré-condição da suíte é reposta na CÓPIA, nunca herdada do real — os cenários "RECONFIRMAR … em P" e "vida que atravessa
+    // H → P" pedem o emissor SE em P; o emissor do real do dev foi a H depois de 2026-11-21 (DEPLOY.E1.P4.T3). O `q` é a cópia (ctx.pool).
+    await q(`UPDATE tb_establishment_issuer SET environment = 'P' WHERE tb_institution_id = ? AND model = 'SE'`, [INST])
     issuerBefore = (await q(`SELECT environment, serie, dps_last_number, tb_user_id, DATE_FORMAT(updated_at, '%Y-%m-%d %H:%i:%s') AS updated_at,
                                     DATE_FORMAT(cutover_at, '%Y-%m-%d %H:%i:%s') AS cutover_at FROM tb_establishment_issuer WHERE tb_institution_id = ? AND model = 'SE'`, [INST]))[0]
+    expect(issuerBefore.environment).toBe('P')
     for (const r of await q(`SELECT tb_invoice_id AS id, MAX(attempt) AS m FROM tb_invoice_service_transmission WHERE tb_institution_id = ? GROUP BY tb_invoice_id`, [INST])) maxAttemptBefore.set(Number(r.id), Number(r.m))
     for (const r of await q(`SELECT tb_invoice_id AS id FROM tb_invoice_service_dps WHERE tb_institution_id = ?`, [INST])) dpsBefore.add(Number(r.id))
 
