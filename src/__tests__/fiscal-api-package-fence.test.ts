@@ -3,7 +3,9 @@
 // SÓ pelo pacote em `vendor/`. CONHECIMENTO NEGATIVO: com o cache do npm já cheio, regravar `vendor/fiscal-api-X.Y.Z.tgz` com o MESMO nome
 // e conteúdo novo NÃO falha — `npm ci`/`npm install` instalam calados o conteúdo ANTIGO (o lock guarda a integridade antiga e o cache a
 // entrega); só um cache vazio recusa com EINTEGRITY. CERCA: arquivo do git = integridade do lock = pacote INSTALADO, byte a byte.
-// (Arquivo GÊMEO em nfse-api, nfe-api e setes-api — mudar um = mudar os três.)
+// (Arquivo GÊMEO em nfse-api, nfe-api e setes-api — mudar um = mudar os três. Exceção em curso: o setes-api (núcleo 6.1.0,
+// setes-api:NFE.E1.P8) e a nfse-api (núcleo 6.3.0, nfse-api:DEPLOY.E1.P13) já conferem o `setes-db` embutido; a gêmea da nfe-api muda
+// igual na adoção do 6.x dela.)
 import fs from 'fs'
 import path from 'path'
 import zlib from 'zlib'
@@ -98,12 +100,21 @@ describe('núcleo fiscal pelo pacote versionado — vendor = lock = instalado (D
     expect(installedDir.startsWith(fs.realpathSync(path.join(ROOT, 'node_modules')) + path.sep)).toBe(true)   // junção/link para fora = a pasta irmã de volta
     expect(JSON.parse(fs.readFileSync(path.join(installedDir, 'package.json'), 'utf8')).version).toBe(m![2])
     const packed = tgzFiles(path.join(ROOT, m![1]))
+    // Núcleo 6.0.0 em diante (fiscal-api:NUCLEO.E8.P1, S1 e S5 da ficha dele): o pacote EMBUTE o `setes-db` (`bundleDependencies`) em
+    // `node_modules/setes-db/`. As pastas embutidas que o `.tgz` traz são conferidas byte a byte como o resto; o que mais houver no
+    // `node_modules` do pacote instalado (não embutido) segue fora da conta, como antes. Pacote sem nada embutido: igual ao de antes.
+    // (setes-api:NFE.E1.P8; nfse-api:DEPLOY.E1.P13 no 6.3.0 — as gêmeas da nfe-api e do setes-sync mudam na adoção do 6.x de cada uma.)
+    const bundled = new Set([...packed.keys()].map(f => /^node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(f)?.[1]).filter((n): n is string => !!n))
     const installed = new Map<string, Buffer>()
     const walk = (d: string) => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name)
-        if (e.isDirectory()) { if (!(d === installedDir && e.name === 'node_modules')) walk(p) }
-        else installed.set(path.relative(installedDir, p).split(path.sep).join('/'), fs.readFileSync(p))
+        const relDir = path.relative(installedDir, p).split(path.sep).join('/')
+        if (e.isDirectory()) {
+          if (relDir === 'node_modules') { for (const b of bundled) if (fs.existsSync(path.join(p, ...b.split('/')))) walk(path.join(p, ...b.split('/'))) }
+          else walk(p)
+        }
+        else installed.set(relDir, fs.readFileSync(p))
       }
     }
     walk(installedDir)

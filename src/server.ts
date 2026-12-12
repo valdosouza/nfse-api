@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import {
   logger, assertSessionInvariants, assertIssuerModelDomainEnforced, assertIssuerEnvironmentDomainEnforced, assertFamilyViewsReadable, runMigrations,
+  assertEstablishmentCertificateCnpjFormEnforced,
   access, assertFiscalCodeDomainsEnforced, assertSmtpCredentialDomainsEnforced, SERVICE_VOICE_READING, assertServiceAuthorityIbscbsViewReadable,
 } from 'fiscal-api'
 import { contextFromEnv } from './context'
@@ -51,6 +52,8 @@ async function main(): Promise<void> {
   // DEPLOY.E1.P11 (núcleo 5.3.0, migration 009, D-NE236): o domínio da conta de e-mail do cliente (porta, criptografia, linha viva com cifra).
   // Esta API não grava nem lê a senha; confere a sonda porque o núcleo é um só e a rotação da chave cobre a tabela. Sempre depois das migrations
   await assertSmtpCredentialDomainsEnforced(ctx.pool)
+  // DEPLOY.E1.P13 (núcleo 6.3.0, migration 010, D-CJ4/D-CJ31): o CHECK BINÁRIO da forma do CNPJ do A1 — sempre depois das migrations
+  await assertEstablishmentCertificateCnpjFormEnforced(ctx.pool)
   // costura A1 (D-AU3/D-AU12): a sessão viva lida em TODA rota — sem a vw_user_link (script sql/70) ou sem o GRANT nela, o serviço NÃO sobe
   logger.info(`Sessão viva (setes_central.vw_user_link): ${await access.assertSessionViewReadable(ctx.pool)}`)
   if (ctx.keyring.currentVersion === null) logger.warn('FISCAL_MASTER_KEYS ausente — os segredos cifrados (A1 e senha SMTP) não abrem (operações fiscais respondem 503) até configurar')
