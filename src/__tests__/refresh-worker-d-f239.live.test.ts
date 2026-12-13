@@ -101,7 +101,7 @@ async function seedInFlight(inv: number): Promise<void> {
   const life = (await fiscal.erp.invoiceLife(ctx1.pool, SCHEMA, fiscal.invoiceRef(INST, inv, fiscal.WEB_TERMINAL)))!.lifeEvent!
   const nDps = 991_000_000 + inv
   const dpsId = `DPS4106902${'2'}${CNPJ}00999${String(nDps).padStart(15, '0')}`
-  const key = (`41069022${CNPJ}98${String(inv).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50)
+  const key = (`410690222${CNPJ}98${String(inv).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50)
   expect(dpsId).toHaveLength(45)
   await q(`INSERT INTO tb_invoice_service_dps (tb_institution_id, tb_invoice_id, terminal, life_event, serie, dps_number, dps_id, tb_user_id, created_at, updated_at, deleted)
            VALUES (?, ?, 0, ?, '999', ?, ?, ?, NOW(), NOW(), 'N')`, [INST, inv, life, nDps, dpsId, ADV_USER])

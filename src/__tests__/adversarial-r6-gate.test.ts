@@ -115,7 +115,7 @@ if (LIVE) describe('ao vivo — a passada REAL do rodízio sobre a cópia descar
     const life = (await fiscal.erp.invoiceLife(ctx.pool, SCHEMA, fiscal.invoiceRef(INST, inv, WEB)))!.lifeEvent!
     const nDps = 980_000_000 + inv
     const dpsId = `DPS4106902${'2'}${CNPJ}00998${String(nDps).padStart(15, '0')}`
-    const key = withKey ? (`41069022${CNPJ}98${String(inv).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50) : null
+    const key = withKey ? (`410690222${CNPJ}98${String(inv).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50) : null
     await q(`INSERT INTO tb_invoice_service_dps (tb_institution_id, tb_invoice_id, terminal, life_event, serie, dps_number, dps_id, tb_user_id, created_at, updated_at, deleted)
              VALUES (?, ?, 0, ?, '998', ?, ?, ?, NOW(), NOW(), 'N')`, [INST, inv, life, nDps, dpsId, ACTOR.userId])
     await q(`INSERT INTO tb_invoice_service_transmission (tb_institution_id, tb_invoice_id, terminal, attempt, life_event, environment, access_key, nfse_number, dh_proc, last_queried_at, tb_user_id, created_at, updated_at, deleted)
@@ -189,7 +189,7 @@ if (LIVE) describe('ao vivo — a passada REAL do rodízio sobre a cópia descar
   it('[FATO — D-F164] a marca da incoerente é o carimbo "consultada" SEM consulta: depois de corrigida a linha (a chave posta à mão), ela fica fora do rodízio até o prazo da classe passar (24 h na autorizada) — e a tela, quando voltar a ler, diz "Última consulta" com a hora do pulo', async () => {
     const stamp = await queriedAt(B)
     await q(`UPDATE tb_invoice_service_transmission SET access_key = ? WHERE tb_institution_id = ? AND tb_invoice_id = ? AND attempt = 1`,
-      [(`41069022${CNPJ}97${String(B).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50), INST, B])
+      [(`410690222${CNPJ}97${String(B).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50), INST, B])
     const ids = (await listRefreshCandidates(ctx.pool, SCHEMA, webScope(INST), 5, 10, 50, { authorizedMaxDays: 90 })).map(t => t.invoiceId)
     expect(ids).not.toContain(B)
     const v = await tx.getServiceFiscalView(ctx, ACTOR, fiscal.invoiceRef(INST, B, WEB))

@@ -74,7 +74,9 @@ const fisco = {
 }
 let seq = 0
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-const newKey = (dpsId: string) => (`9${dpsId.slice(-12)}${String(Date.now()).slice(-9)}${String(++seq).padStart(4, '0')}`).padEnd(50, '3').slice(0, 50)
+// CNPJ.E4.P1 (D-CJ19/D-CJ26, RF-NFS-26): a chave do fisco falso tem a FORMA real — cMun(7) + ambiente gerador(1) + o tpInsc e a inscrição
+// DO DPS (15) + nNFSe(13, único) + AAMM(4) + código(9) + DV(1); a chave que não embute o emitente do DPS é ambígua (`nfse-chave-divergente`)
+const newKey = (dpsId: string) => `${dpsId.slice(3, 10)}2${dpsId.slice(10, 25)}9${String(Date.now()).slice(-8)}${String(++seq).padStart(4, '0')}2610${dpsId.slice(-9)}3`
 const nfseXml = (key: string, dpsId: string, n: string) =>
   `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS${key}"><nNFSe>${n}</nNFSe><dhProc>2026-10-04T10:00:00-03:00</dhProc><cStat>100</cStat><emit><CNPJ>${CNPJ}</CNPJ><xNome>ADV</xNome></emit><DPS><infDPS Id="${dpsId}"></infDPS></DPS></infNFSe></NFSe>`
 function generate(env: string, dpsId: string): Rec {

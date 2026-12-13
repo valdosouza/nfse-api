@@ -185,7 +185,7 @@ async function seedAttempt(inv: number, opts: { voice: 'A' | 'R' | 'F' | null; m
   const inst = opts.inst ?? INST
   const life = opts.life ?? await lifeOf(inv)
   const dpsId = await seedDps(inst, inv, life, 990_800_000 + inv)
-  const key = opts.voice === 'A' ? (`41069022${CNPJ}98${String(inv).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50) : null
+  const key = opts.voice === 'A' ? (`410690222${CNPJ}98${String(inv).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50) : null
   await w(`INSERT INTO tb_invoice_service_transmission (tb_institution_id, tb_invoice_id, terminal, attempt, life_event, environment, access_key, nfse_number, dh_proc, last_queried_at, tb_user_id, created_at, updated_at, deleted)
            VALUES (?, ?, 0, 1, ?, 'H', ?, ?, ${key ? 'DATE_SUB(NOW(), INTERVAL ? MINUTE)' : 'NULL + ?'}, NULL, ?, DATE_SUB(NOW(), INTERVAL ? MINUTE), NOW(), ?)`,
     [inst, inv, life, key, key ? '990001' : null, opts.minutesAgo, ADV_USER, opts.minutesAgo, opts.deleted ? 'S' : 'N'])

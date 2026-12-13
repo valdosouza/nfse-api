@@ -172,7 +172,7 @@ async function seedDps(inv: number, life: number, n: number): Promise<string> {
 async function seedAuthorized(inv: number, daysAgo: number): Promise<{ key: string; dpsId: string }> {
   const life = await lifeOf(inv)
   const dpsId = await seedDps(inv, life, 990_600_000 + inv)
-  const key = (`41069022${CNPJ}96${String(inv).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50)
+  const key = (`410690222${CNPJ}96${String(inv).padStart(8, '0')}` + '0'.repeat(50)).slice(0, 50)
   await w(`INSERT INTO tb_invoice_service_transmission (tb_institution_id, tb_invoice_id, terminal, attempt, life_event, environment, access_key, nfse_number, dh_proc, last_queried_at, tb_user_id, created_at, updated_at, deleted)
            VALUES (?, ?, 0, 1, ?, 'H', ?, '990001', DATE_SUB(NOW(), INTERVAL ? DAY), NULL, ?, DATE_SUB(NOW(), INTERVAL ? DAY), NOW(), 'N')`,
     [INST, inv, life, key, daysAgo, ADV_USER, daysAgo])
