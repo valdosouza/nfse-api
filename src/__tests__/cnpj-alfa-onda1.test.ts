@@ -3,7 +3,7 @@
 // calendário identifica o PACOTE XSD publicado (produção restrita × produção têm a MESMA 1.01 com gramáticas diferentes) e o fato "aceita
 // CNPJ com letra" vem do XSD arquivado — por id do pacote (D-CJ37, 2026-12-12: H aceita desde a troca para o pacote de 20/10/2026 21:10 UTC). A recusa legível antes da reserva está em `transmission.test.ts` ("D-CJ7 — …"); aqui, os FATOS e os
 // CINTOS do montador (o que chega até ele fora do leiaute LANÇA — nunca vai ao fisco nem mutilado).
-import { LAYOUT_ALPHANUMERIC_CNPJ, LAYOUT_CALENDAR, cnpjAlphanumericAccepted, layoutAt } from '../authority/layout-calendar'
+import { LAYOUT_ALPHANUMERIC_CNPJ, LAYOUT_CALENDAR, assertLayoutCalendar, cnpjAlphanumericAccepted, layoutAt } from '../authority/layout-calendar'
 import { buildCancelEventXml, buildDpsId, buildDpsXml } from '../authority/dps-builder'
 import { cnpjOfAccessKey } from '../authority/access-key'
 import type { DpsInput } from '../authority/types'
@@ -139,5 +139,13 @@ describe('CNPJ.E4.P1 T2 — calendário × leiaute por ambiente (D-CJ37, RF-NFS-
     expect(xml).toContain(`Id="${id}"`)
     expect(xml).toContain(`<prest><CNPJ>${ALFA}</CNPJ>`)
     expect(() => buildDpsXml(input('P'), id)).toThrow(/não aceita CNPJ com letras/)
+  })
+  it('gate adversarial (LOW-2): a cerca do BOOT recusa linha nova que deixa de aceitar letra (P passa ao 20/10 e volta ao 09/02)', () => {
+    const recuo = [...LAYOUT_CALENDAR,
+      { document: 'DPS' as const, environment: 'P' as const, validFrom: '2027-01-01T00:00:00Z', layout: 'xsd-20261020' as const, version: '1.01' },
+      { document: 'DPS' as const, environment: 'P' as const, validFrom: '2027-02-01T00:00:00Z', layout: 'xsd-20260209' as const, version: '1.01' }]
+    expect(() => assertLayoutCalendar(recuo)).toThrow(/deixa de aceitar CNPJ com letra em 2027-02-01T00:00:00Z/)
+    expect(() => assertLayoutCalendar(recuo.slice(0, -1))).not.toThrow()
+    expect(() => assertLayoutCalendar(LAYOUT_CALENDAR)).not.toThrow()
   })
 })

@@ -95,8 +95,17 @@ export function assertLayoutCalendar(lines: readonly LayoutLine[]): void {
     if (seen.has(key)) throw new Error(`Calendário de leiaute: linha repetida ${key}`)
     seen.add(key)
   }
+  // gate adversarial do CNPJ.E4.P1 (LOW): MONOTONIA na cerca do deploy — por documento × ambiente, uma linha nova nunca deixa de aceitar
+  // CNPJ com letra que a anterior aceitava (a nota autorizada com letra ficaria sem leiaute para o cancelamento); recuo do fisco é DECISÃO
   for (const document of ['DPS', 'EVENT'] as const) {
     for (const environment of ['H', 'P'] as const) {
+      const sorted = lines.filter(l => l.document === document && l.environment === environment)
+        .sort((a, b) => Date.parse(a.validFrom) - Date.parse(b.validFrom))
+      for (let i = 1; i < sorted.length; i++) {
+        if (LAYOUT_ALPHANUMERIC_CNPJ[sorted[i - 1].layout] && !LAYOUT_ALPHANUMERIC_CNPJ[sorted[i].layout]) {
+          throw new Error(`Calendário de leiaute: ${document} × ${environment} deixa de aceitar CNPJ com letra em ${sorted[i].validFrom}`)
+        }
+      }
       if (!lines.some(l => l.document === document && l.environment === environment && l.validFrom === SINCE_FIRST_SEND)) {
         throw new Error(`Calendário de leiaute: ${document} × ${environment} sem a linha-piso`)
       }

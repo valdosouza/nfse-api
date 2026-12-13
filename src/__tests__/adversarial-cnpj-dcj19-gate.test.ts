@@ -445,7 +445,7 @@ describe('D-CJ19 × D-CJ7 / leiaute do evento: autor da CHAVE com letra em P = 4
     expect(adapter.registerEvent).not.toHaveBeenCalled()
   })
 
-  it('nota com letra em H (leiaute aceita desde 10/08/2026) e o emissor hoje em P: segue; o CNPJAutor é o da chave, tpAmb de H', async () => {
+  it('nota com letra em H (leiaute aceita desde 20/10/2026 21:10 UTC — D-CJ37) e o emissor hoje em P: segue; o CNPJAutor é o da chave, tpAmb de H', async () => {
     ;(fiscal.openIssuer as jest.Mock).mockResolvedValue(opened('P'))
     ;(repo.latestTransmission as jest.Mock).mockResolvedValue(tx({ environment: 'H', accessKey: keyOf(ALFA), dpsId: DPS_ID_ALFA }))
     ;(repo.insertTransmissionEvent as jest.Mock).mockResolvedValue(2)

@@ -661,7 +661,7 @@ describe('cancelar no fisco — operação EM LINHA (D-F28)', () => {
   })
 
   describe('CNPJ.E6.P1 — raiz do A1 conferida antes do pedido (D-CJ24, D-CJ33, D-CJ28, D-CJ35, RF-NFS-15/16)', () => {
-    // a `KEY` do arquivo tem tpInsc 1 (não traz CNPJ): estes casos usam uma chave BEM FORMADA, com o emitente 12345678000195 (tpInsc 2)
+    // a `KEY` do arquivo também traz o CNPJ (tpInsc 2, desde a D-CJ19); estes casos usam uma chave própria, com o emitente 12345678000195
     const KEY_CNPJ = '41069022212345678000195000000000123202609210000123'
     // CNPJ alfanumérico fictício (DV pelo `cnpjCheckDigits` do núcleo): raiz 12ABC345; o outro troca uma letra da raiz (12ABD345)
     const ALNUM = '12ABC345000188'

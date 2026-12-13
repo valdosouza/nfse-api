@@ -278,8 +278,7 @@ const CNPJ_ROOT_LENGTH = 8
  * D-CJ6/D-CJ33, `CertificateInfo.holder`) contra a do emitente embutido na chave da nota — que é também o autor do pedido (D-CJ25).
  * Devolve as duas raízes quando DIVERGEM; null quando batem OU quando não sabe — titular que não fecha num CNPJ (none, conflict,
  * unsupported, CPF, ausente): aí quem decide é o fisco (D-CJ24 (b)). A chave sem CNPJ não chega aqui: `documentCnpj` recusa antes (D-CJ38).
- * Comparação EXATA, nada
- * normalizado (a letra da raiz alfanumérica conta como veio).
+ * Comparação EXATA, nada normalizado (a letra da raiz alfanumérica conta como veio).
  */
 export function certificateRootMismatch(info: { holder?: CertificateHolder } | null | undefined, cnpj: string | null | undefined): { certRoot: string; otherRoot: string } | null {
   const holder = info?.holder
@@ -1054,7 +1053,7 @@ export async function cancelServiceInvoiceAtAuthority(deps: NfseDeps, actor: Use
     if (issuerMismatch) throw certRootNotOfIssuer(issuerMismatch)
     // D-CJ7 (gate adversarial da onda 1, LOW): o autor do pedido (CNPJAutor) segue o leiaute do EVENTO do ambiente — CNPJ com letra onde o
     // leiaute ainda é numérico = 422 legível ANTES do K (antes o cinto do montador lançava Error cru DEPOIS da reserva → N + 500).
-    if (author && /[A-Z]/.test(author) && !cnpjAlphanumericAccepted('EVENT', tx.environment, new Date())) {
+    if (/[A-Z]/.test(author) && !cnpjAlphanumericAccepted('EVENT', tx.environment, new Date())) {
       throw new HttpError(422, `O leiaute do pedido de cancelamento de ${tx.environment === 'P' ? 'PRODUÇÃO' : 'homologação'} ainda não aceita CNPJ com letras — nada foi reservado nem enviado ao fisco`,
         [{ field: 'emitter.cnpj', message: 'CNPJ alfanumérico do estabelecimento: o leiaute do evento deste ambiente ainda é numérico' }], ErrorCodes.FISCAL_DPS_INVALID)
     }

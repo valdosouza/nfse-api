@@ -210,7 +210,9 @@ function emitterCnpjProblem(fact: FederalIdFact): FieldError | null {
  * nunca apaga) — a 2ª via não depende de o cadastro de hoje estar na forma; a EMISSÃO (`buildEmitter`) segue estrita.
  * D-CJ19 (= Q-CJ19 (a), 2026-10-16 — supera em parte a D-CJ16): documento JÁ autorizado tem a pasta pelo emitente EMBUTIDO na chave
  * (`cnpjOfAccessKey`, via `documentCnpj` da transmissão).
- * CONHECIMENTO NEGATIVO (D-CJ23 = Q-CJ23 (a), 2026-10-16): SEM USO em produção — o recurso ao cadastro para documento já autorizado MORREU
+ * CONHECIMENTO NEGATIVO (D-CJ23 = Q-CJ23 (a), 2026-10-16): SEM USO no serviço — o recurso ao cadastro para documento já autorizado MORREU
+ * (único chamador: o script de uma vez `scripts/migrate-xml-layout.ts` do D-F241, que casa a pasta JÁ existente pelo cadastro da época —
+ * com a forma tolerante, um cadastro de DV errado também casa; gates do CNPJ.E4.P1, LOW)
  * (pasta/autor pelo cadastro de HOJE era o que a D-CJ19 proibiu). NÃO religar em leitor/escritor do arquivo fiscal; fica só pelos testes da
  * D-CJ16 (forma tolerante sem DV, veto dos 14 iguais) até alguém precisar dela de novo — e aí é decisão nova.
  */

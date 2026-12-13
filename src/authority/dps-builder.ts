@@ -332,7 +332,7 @@ export function buildDpsXml(input: DpsInput, id: string): string {
 // Pedido de registro de evento — cancelamento e101101
 // ---------------------------------------------------------------------------
 
-/** "PRE" + chave(50) + código do evento(6) = 59 (TSIdPedRegEvt `PRE[0-9]{56}`; Anexo II linha 13). */
+/** "PRE" + chave(50) + código do evento(6) = 59 (TSIdPedRegEvt `PRE[0-9]{56}` no pacote de 09/02; no de 20/10 a inscrição da chave admite letra — D-CJ37; Anexo II linha 13). */
 export function buildEventId(accessKey: string, eventCode: string): string {
   return `PRE${echoAccessKey(accessKey)}${digits(eventCode, 'código do evento', 6)}`
 }
@@ -373,7 +373,8 @@ export function buildCancelEventXml(input: CancelEventInput): string {
   return XML_DECLARATION + grp('pedRegEvento', grp('infPedReg', inf, ` Id="${buildEventId(chave, EVENT_CANCEL)}"`), ` xmlns="${NFSE_NS}" versao="${version}"`)
 }
 
-/** O pedido de cancelamento é IDÊNTICO nos dois pacotes (D-IB110 — `tiposEventos`/`pedRegEvento` iguais byte a byte); o `switch` exaustivo
+/** O pedido de cancelamento tem a MESMA forma nos dois pacotes (D-IB110 — `tiposEventos`/`pedRegEvento` iguais byte a byte; o que mudou no
+ *  de 20/10 foi o `tiposSimples`: CNPJ e Ids com letra — D-CJ37, fato em `LAYOUT_ALPHANUMERIC_CNPJ`); o `switch` exaustivo
  *  obriga a decidir a forma do evento quando um pacote novo entrar na união. */
 function assertCancelEventForm(layout: NfseLayout): void {
   switch (layout) {
