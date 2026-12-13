@@ -106,3 +106,38 @@ describe('D-CJ19 — cnpjOfAccessKey: o emitente embutido na chave, como veio', 
     expect(cnpjOfAccessKey('lixo')).toBeNull()
   })
 })
+
+// CNPJ.E4.P1 T2 (D-CJ37, RF-NFS-27 — Valdo 2026-12-12): o calendário e o leiaute por ambiente CONVIVEM depois do rebase sobre o calendário
+// por pacote (D-IB110). Casos espelham os vetores propostos ao fiscal-api (LAY-007 a LAY-009). Fonte do padrão do Id: `TSIdDPS` do
+// `tiposSimples_v1.01.xsd` do pacote da produção restrita de 20/10/2026 — `DPS[0-9]{7}(1[0-9]{14}|2[0-9A-Z]{14})[0-9]{20}` (literal aqui; o
+// teste não lê o acervo).
+describe('CNPJ.E4.P1 T2 — calendário × leiaute por ambiente (D-CJ37, RF-NFS-27)', () => {
+  const H_AFTER = new Date('2026-10-21T12:00:00Z')
+  const P_TODAY = new Date('2026-12-12T12:00:00Z')
+  const TS_ID_DPS_20261020 = /^DPS[0-9]{7}(1[0-9]{14}|2[0-9A-Z]{14})[0-9]{20}$/
+  it('LAY-007: DPS em H depois de 20/10/2026 21:10 UTC → pacote xsd-20261020, aceita letra', () => {
+    expect(layoutAt('DPS', 'H', H_AFTER)).toEqual({ layout: 'xsd-20261020', version: '1.01' })
+    expect(cnpjAlphanumericAccepted('DPS', 'H', H_AFTER)).toBe(true)
+  })
+  it('LAY-008: DPS em P hoje → pacote xsd-20260209, não aceita letra', () => {
+    expect(layoutAt('DPS', 'P', P_TODAY)).toEqual({ layout: 'xsd-20260209', version: '1.01' })
+    expect(cnpjAlphanumericAccepted('DPS', 'P', P_TODAY)).toBe(false)
+  })
+  it('LAY-009: EVENTO em H depois da troca → pacote xsd-20261020, aceita letra (antes da D-CJ37 o evento de H seguia no 09/02)', () => {
+    expect(layoutAt('EVENT', 'H', H_AFTER)).toEqual({ layout: 'xsd-20261020', version: '1.01' })
+    expect(cnpjAlphanumericAccepted('EVENT', 'H', H_AFTER)).toBe(true)
+  })
+  it('EVENTO em P hoje → pacote xsd-20260209, não aceita letra', () => {
+    expect(layoutAt('EVENT', 'P', P_TODAY)).toEqual({ layout: 'xsd-20260209', version: '1.01' })
+    expect(cnpjAlphanumericAccepted('EVENT', 'P', P_TODAY)).toBe(false)
+  })
+  it('H monta o DPS com CNPJ alfanumérico e o Id casa o TSIdDPS do pacote de 20/10; P lança ANTES de montar', () => {
+    const id = buildDpsId('4106902', '2', ALFA, 1, 42)
+    expect(id).toMatch(TS_ID_DPS_20261020)
+    const input = (env: 'H' | 'P') => ({ ...base(env, ALFA, NUM), dhEmi: '2026-10-21T09:00:00-03:00', dCompet: '2026-10-21' } as DpsInput)
+    const xml = buildDpsXml(input('H'), id)
+    expect(xml).toContain(`Id="${id}"`)
+    expect(xml).toContain(`<prest><CNPJ>${ALFA}</CNPJ>`)
+    expect(() => buildDpsXml(input('P'), id)).toThrow(/não aceita CNPJ com letras/)
+  })
+})
