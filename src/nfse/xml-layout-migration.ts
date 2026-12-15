@@ -10,11 +10,17 @@
 //  - destino que já existe: mesmo sha256 = só apaga o antigo; diferente = conflito, FICA (nunca sobrescreve);
 //  - depois do `save` o destino é RELIDO e conferido por sha256 com o original; só então o antigo é apagado;
 //  - ENSAIO (`apply: false`) não grava nem apaga nada. Rodar de novo depois de aplicar não muda nada (não sobra layout antigo).
+//  - DEPLOY.E1.P12 (PM-32, 2026-12-14): a raiz é COMPARTILHADA com a nfe-api — `[H/]nfe/` e `[H/]nfce/` também são layout novo (D-F241)
+//    e nunca são varridos nem tocados (RF-NFE-73: o arquivo de outra família não é desta migração).
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import { FISCAL_DOCUMENT_KINDS } from 'fiscal-api'
 import type { FiscalStorage, FiscalFileEnvironment } from 'fiscal-api'
 import { nfseFileKey } from './transmission'
+
+/** Os tipos da D-F241 (`nfse`, `nfe`, `nfce`), pela lista do núcleo: a pasta `<cnpj>/[H/]<tipo>/` é layout novo de QUALQUER família. */
+const NEW_LAYOUT_KINDS: ReadonlySet<string> = new Set(FISCAL_DOCUMENT_KINDS)
 
 export type XmlFileKind = 'nfse' | 'event' | 'dps'
 
@@ -69,8 +75,9 @@ const dirs = (p: string) => (fs.existsSync(p) ? fs.readdirSync(p, { withFileType
 
 /**
  * Arquivos no layout ANTIGO debaixo da raiz. Gate adversarial (M2): TUDO debaixo de cada pasta de CNPJ que não seja o layout novo
- * (`[H/]nfse/`) aparece — o que não é `[H/]<aaaa>/<mm>/<nome conhecido>` (mês sem zero, `.XML`, arquivo fora do mês, atalho/junção…)
- * vem em `unknown` e o relatório o lista como "fica": nada fica para trás calado. Atalho/junção nunca é seguido.
+ * (`[H/]<nfse|nfe|nfce>/` — a raiz é a mesma da nfe-api, PM-32) aparece — o que não é `[H/]<aaaa>/<mm>/<nome conhecido>` (mês sem zero,
+ * `.XML`, arquivo fora do mês, atalho/junção, pasta de tipo fora da D-F241 ou com outra caixa…) vem em `unknown` e o relatório o lista
+ * como "fica": nada fica para trás calado. Atalho/junção nunca é seguido.
  */
 export function scanOldLayout(root: string): { files: OldLayoutFile[]; unknown: string[] } {
   const files: OldLayoutFile[] = []
@@ -81,7 +88,8 @@ export function scanOldLayout(root: string): { files: OldLayoutFile[]; unknown: 
       const parts = [...rel, e.name]
       const full = path.join(dir, e.name)
       if (e.isDirectory()) {
-        const isNew = (parts.length === 1 && e.name === 'nfse') || (parts.length === 2 && parts[0] === 'H' && e.name === 'nfse')
+        // `<cnpj>/<tipo>/` ou `<cnpj>/H/<tipo>/`, com o nome EXATO (o layout novo não tem outra caixa nem outro nível)
+        const isNew = NEW_LAYOUT_KINDS.has(e.name) && (parts.length === 1 || (parts.length === 2 && parts[0] === 'H'))
         if (!isNew) walk(cnpj, parts)
         continue
       }
