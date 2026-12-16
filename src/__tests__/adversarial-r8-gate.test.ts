@@ -6,13 +6,17 @@
 // Convenção: achado CONFIRMADO = `it.failing('[ACHADO R8-ADV-NN SEV] …')` (descreve o comportamento CERTO e hoje falha);
 // `it('[RESISTIU] …')` = o ataque foi barrado; `it('[FATO …]')` = comportamento atual registrado.
 // Para LER a mensagem de um achado: ADV_SHOW=1 npx jest adversarial-r8-gate --runInBand
-// Nada aqui toca banco: o SCRIPT do ato inteiro com o pool falso (molde do f1r10/R7); a cerca cruzada lê o FONTE do setes-api.
+// Nada aqui toca banco: o SCRIPT do ato inteiro com o pool falso (molde do f1r10/R7); a cerca cruzada lê o FONTE do setes-api e o da
+// auth-api (`AUTH_API_DIR`; nfse-api:AUTH.E3.P1).
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import dotenv from 'dotenv'
+import ts from 'typescript'
+import { ProductTokenVerifier } from 'fiscal-api'
 import { F2A_FREEZE_TRIGGERS } from '../../scripts/cutover-erp'
 import { FREEZE_TRIGGERS_SQL, freezeTriggerRows } from './fixture-freeze-triggers'
-import { SETES_API_DIR } from './voice-kind-fence'
+import { SETES_API_DIR, WORKSPACE } from './voice-kind-fence'
 
 jest.mock('dotenv/config', () => ({}))
 jest.mock('fiscal-api', () => {
@@ -27,6 +31,8 @@ jest.mock('fiscal-api', () => {
 
 const failing: jest.It['failing'] = process.env.ADV_SHOW === '1' ? (it as any) : it.failing
 const storageRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nfse-adv-r8-'))
+// AUTH.E3.P1: quem ASSINA o token do produto é a auth-api (D-AU16); desde o setes-api:AUTH.E7.P3 (D-AU45) o setes-api só verifica.
+const AUTH_API_DIR = path.resolve(process.env.AUTH_API_DIR ?? path.join(WORKSPACE, 'auth-api'))
 afterAll(() => fs.rmSync(storageRoot, { recursive: true, force: true }))
 
 type Handler = (sql: string, p: any[]) => any
@@ -198,13 +204,134 @@ describe('3 — as frases do ato apontam para comandos de verdade (SETES_API_DIR
     expect(src).toMatch(/if \(!resume && vai && !rest\.includes\(CONFIRM_STOPPED\)\)/)
     expect(fs.existsSync(path.join(SETES_API_DIR, 'scripts', 'f2a-reapply-freeze.ts'))).toBe(true)
   })
+})
 
-  it('[RESISTIU] o .env.example novo bate com o setes-api: o kid do caminho único é "default" e o JWT_KID do setes-api também nasce "default" (`product-token.ts`); a forma da lista é `kid=caminho` separada por vírgula, como o `fromEnv` do núcleo lê', () => {
+// =================================================================================================
+// 4. Cerca cruzada: o .env.example manda pôr a chave de quem ASSINA o token — a auth-api, com o kid DELA (D-AU16; D-F13).
+//    Antes (até a A2) a cerca lia o `JWT_KID` do setes-api; o setes-api:AUTH.E7.P3 (D-AU45) tira dele a assinatura e o `JWT_KID`.
+//    O emissor é lido por AST, nunca por regex sobre o texto (lição ADV-R8-06, `voice-kind-fence.ts`): guarda COMENTADA não é nó.
+//    LIMITE CONHECIDO: lê a cópia irmã da auth-api, não o artefato que roda; refatoração de forma (nome, arquivo) dá vermelho com a
+//    instrução — a prova de comportamento do emissor é da suíte da própria auth-api (`src/__tests__/product-token.test.ts`).
+// =================================================================================================
+const EMITTER = path.join(AUTH_API_DIR, 'src', 'token', 'product-token.ts')
+const VECTOR = path.join(AUTH_API_DIR, 'contract', 'token-vector.json')
+const mustExist = (p: string, what: string) => {
+  if (!fs.existsSync(p)) throw new Error(`AUTH.E3.P1: ${what} não está em ${p} — clone a auth-api ao lado da nfse-api ou aponte AUTH_API_DIR`)
+}
+
+/** O que falta no emissor para a regra do kid da auth-api (D-AU16): kid obrigatório, na forma do `KID_RE`, nunca 'default', e é ele que
+ * vai no cabeçalho. Lista vazia = a regra está lá, em código vivo e sem desvio (re-gate adversarial: sombra, `let`, `return` antecipado,
+ * `header` que sobrepõe o `keyid`). LIMITE: `keyid: <outro objeto>.kid` passa — o comportamento é da suíte da auth-api. */
+function kidRuleGaps(src: string): string[] {
+  const sf = ts.createSourceFile('product-token.ts', src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const printer = ts.createPrinter({ removeComments: true })
+  const norm = (n: ts.Node) => printer.printNode(ts.EmitHint.Unspecified, n, sf).replace(/"([^"']*)"/g, "'$1'").replace(/\s+/g, ' ')
+  const nameOf = (n: ts.Node) => (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n))
+    && (ts.isIdentifier(n.name) || ts.isStringLiteral(n.name)) ? n.name.text : undefined
+  const gaps: string[] = []
+  const decl = (stmts: readonly ts.Statement[], name: string) => {
+    for (const [i, st] of stmts.entries()) {
+      if (!ts.isVariableStatement(st)) continue
+      const d = st.declarationList.declarations.find(v => ts.isIdentifier(v.name) && v.name.text === name)
+      if (d) return { i, init: d.initializer, isConst: (st.declarationList.flags & ts.NodeFlags.Const) !== 0 }
+    }
+    return undefined
+  }
+  const re = decl(sf.statements, 'KID_RE')
+  if (!(re?.isConst && re.init && ts.isRegularExpressionLiteral(re.init) && re.init.text === '/^[A-Za-z0-9._-]{1,64}$/')) {
+    gaps.push('`const KID_RE = /^[A-Za-z0-9._-]{1,64}$/` no topo do módulo')
+  }
+  const fn = sf.statements.find((st): st is ts.FunctionDeclaration => ts.isFunctionDeclaration(st) && st.name?.text === 'loadJwtKeyRing')
+  const body: readonly ts.Statement[] = fn?.body?.statements ?? []
+  if (!fn?.body) gaps.push('a função `loadJwtKeyRing`')
+  // os nós da própria função, sem descer nas funções aninhadas (o `return` de um callback não é o dela)
+  const own: ts.Node[] = []
+  const collect = (n: ts.Node): void => { own.push(n); if (!ts.isFunctionLike(n)) ts.forEachChild(n, collect) }
+  if (fn?.body) ts.forEachChild(fn.body, collect)
+  const kid = decl(body, 'kid')
+  if (!(kid?.isConst && kid.init && norm(kid.init) === "String(env.AUTH_JWT_KID ?? '').trim()")) {
+    gaps.push("`const kid = String(env.AUTH_JWT_KID ?? '').trim()` (sem padrão: o kid é obrigatório) no corpo da `loadJwtKeyRing`")
+  }
+  if (own.some(n => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === 'KID_RE')) {
+    gaps.push('nenhuma `KID_RE` local na `loadJwtKeyRing` (sombra a do topo)')
+  }
+  const assigned = own.filter(n => ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+    && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment && ts.isIdentifier(n.left) && ['kid', 'env'].includes(n.left.text))
+  if (assigned.length) gaps.push(`nenhuma atribuição a \`kid\` ou \`env\` na \`loadJwtKeyRing\` (achadas: ${assigned.map(norm).join(', ')})`)
+  const throwsIf = (cond: string) => body.slice((kid?.i ?? body.length) + 1).some(st => ts.isIfStatement(st) && norm(st.expression) === cond
+    && (ts.isThrowStatement(st.thenStatement) || (ts.isBlock(st.thenStatement) && st.thenStatement.statements.length === 1
+      && ts.isThrowStatement(st.thenStatement.statements[0]))))
+  if (!throwsIf('!KID_RE.test(kid)')) gaps.push('`if (!KID_RE.test(kid)) throw …` logo depois do `kid`, no mesmo bloco')
+  if (!throwsIf("kid === 'default'")) gaps.push("`if (kid === 'default') throw …` logo depois do `kid`, no mesmo bloco")
+  const returns = own.filter(ts.isReturnStatement)
+  const ret = body[body.length - 1]
+  const retObj = ret && ts.isReturnStatement(ret) && ret.expression && ts.isObjectLiteralExpression(ret.expression) ? ret.expression : undefined
+  const kidProp = retObj?.properties.find(pr => nameOf(pr) === 'kid')
+  if (!(returns.length === 1 && returns[0] === ret && kidProp
+    && (ts.isShorthandPropertyAssignment(kidProp) || (ts.isPropertyAssignment(kidProp) && norm(kidProp.initializer) === 'kid')))) {
+    gaps.push(`um só \`return { kid, … }\`, no fim da \`loadJwtKeyRing\`, com o próprio \`kid\` conferido (achados: ${returns.length})`)
+  }
+  const keyids: string[] = []
+  const headers: string[] = []
+  const walk = (n: ts.Node): void => {
+    const name = nameOf(n)
+    if (name === 'keyid') {
+      const ok = ts.isPropertyAssignment(n) && ts.isPropertyAccessExpression(n.initializer) && n.initializer.name.text === 'kid'
+      keyids.push(ok ? '' : norm(n))
+    }
+    if (name === 'header') headers.push(norm(n))
+    ts.forEachChild(n, walk)
+  }
+  walk(sf)
+  if (keyids.length === 0 || keyids.some(k => k !== '')) {
+    gaps.push(`todo \`keyid\` do \`jwt.sign\` = o \`kid\` do chaveiro (achados: ${keyids.map(k => k || 'r.kid').join(', ') || 'nenhum'})`)
+  }
+  if (headers.length) gaps.push(`nenhum \`header\` nas opções do \`jwt.sign\` (ele sobrepõe o \`keyid\`; achados: ${headers.join(', ')})`)
+  return gaps
+}
+
+describe('4 — o .env.example bate com o emissor do token (AUTH_API_DIR)', () => {
+  it('[RESISTIU] a auth-api assina com kid obrigatório e nunca "default" (`src/token/product-token.ts`, lido por AST): o caminho único `JWT_PUBLIC_KEY_PATH` (kid "default" no núcleo) não serve. Sem a auth-api no AUTH_API_DIR, falha alto', () => {
+    mustExist(EMITTER, 'o emissor do token')
+    const gaps = kidRuleGaps(fs.readFileSync(EMITTER, 'utf8'))
+    if (gaps.length) {
+      throw new Error(`AUTH.E3.P1: a auth-api mudou ${EMITTER} — reveja esta cerca e o .env.example (D-AU16). Falta: ${gaps.join('; ')}`)
+    }
+  })
+
+  it('[RESISTIU] o .env.example pede a pública da auth-api em `JWT_PUBLIC_KEYS` com o kid dela, vazia, numa linha só (o dotenv lê `export`, espaço, `:` e minúsculas: conferido pelo que ele devolve); não ensina mais o caminho único nem o kid "default" à frente da lista; avisa do kid do vetor de contrato', () => {
     const ex = fs.readFileSync(path.join(__dirname, '..', '..', '.env.example'), 'utf8')
-    expect(ex).toMatch(/JWT_PUBLIC_KEY_PATH = um caminho \(kid "default"/)
-    expect(ex).toMatch(/JWT_PUBLIC_KEYS="default=\.\/secrets\/jwt\/anterior\.pem,k2=\.\/secrets\/jwt\/nova\.pem"/)
-    const tok = path.join(SETES_API_DIR, 'src', 'shared', 'auth', 'product-token.ts')
-    if (!fs.existsSync(tok)) return
-    expect(fs.readFileSync(tok, 'utf8')).toMatch(/String\(env\.JWT_KID \?\? 'default'\)/)
+    const parsed = dotenv.parse(ex)
+    expect(Object.keys(parsed).filter(k => /^JWT_PUBLIC_KEY_PATH$/i.test(k))).toEqual([])
+    expect(Object.keys(parsed).filter(k => /^JWT_PUBLIC_KEYS$/i.test(k))).toEqual(['JWT_PUBLIC_KEYS'])
+    expect(parsed.JWT_PUBLIC_KEYS).toBe('')
+    expect(ex.match(/^[ \t]*(?:export[ \t]+)?JWT_PUBLIC_KEYS[ \t]*[=:]/gim) ?? []).toHaveLength(1)
+    expect(ex).toMatch(/^JWT_PUBLIC_KEYS=$/m)
+    expect(ex).toMatch(/^#\s+JWT_PUBLIC_KEYS=<kid da auth-api>=\.\/secrets\/jwt\/auth-api\.public\.pem$/m)
+    expect(ex).toMatch(/^#\s+JWT_PUBLIC_KEYS="<kid novo>=\.\/secrets\/jwt\/auth-api-nova\.pem,<kid anterior>=\.\/secrets\/jwt\/auth-api-anterior\.pem"/m)
+    expect(ex).not.toMatch(/^\s*#?\s*(?:export\s+)?JWT_PUBLIC_KEY_PATH\s*[=:]/im)
+    expect(ex).not.toMatch(/JWT_PUBLIC_KEYS\s*[=:]\s*["']?\s*default=/i)
+    expect(ex).toMatch(/NUNCA o kid `auth-api-contract-test`/)
+  })
+
+  it('[RESISTIU] comportamento, com o núcleo real e o vetor de contrato da auth-api: o caminho único (kid "default") RECUSA o token dela com `unknown_kid`; cada linha de exemplo do .env.example, com o kid e o caminho preenchidos, o ACEITA', () => {
+    mustExist(VECTOR, 'o vetor de contrato')
+    const vector = JSON.parse(fs.readFileSync(VECTOR, 'utf8')) as { kid: string; publicKeyPem: string; claims: { institutionId: number }; cases: { final_sem_role: { token: string } } }
+    // barra normal: o dotenv expande `\n` entre aspas duplas, e o caminho do Windows tem `\n…`
+    const pem = path.join(storageRoot, 'auth-api.public.pem').split(path.sep).join('/')
+    fs.writeFileSync(pem, vector.publicKeyPem)
+    const token = vector.cases.final_sem_role.token
+    let err: any
+    try { ProductTokenVerifier.fromEnv({ JWT_PUBLIC_KEY_PATH: pem } as NodeJS.ProcessEnv).verify(token) } catch (e) { err = e }
+    expect(err?.authClass).toBe('unknown_kid')
+    const ex = fs.readFileSync(path.join(__dirname, '..', '..', '.env.example'), 'utf8')
+    const lines = [...ex.matchAll(/^#\s+(JWT_PUBLIC_KEYS=.*)$/gm)].map(m => m[1])
+    expect(lines).toHaveLength(3)
+    for (const line of lines) {
+      // o kid do vetor é SÓ de teste (D-AU22): aqui é o que prova a forma, nunca o que vai no .env
+      const filled = line.replace(/<kid da auth-api>|<kid novo>/g, vector.kid).replace(/<kid anterior>/g, 'kid-anterior')
+        .replace(/[^,"=\s]+\.pem/g, pem)
+      expect(ProductTokenVerifier.fromEnv(dotenv.parse(filled) as NodeJS.ProcessEnv).verify(token).institutionId).toBe(vector.claims.institutionId)
+    }
   })
 })

@@ -19,8 +19,8 @@ Compõe o núcleo `fiscal-api` e acrescenta o que é da família: adaptador ADN,
 DANFSe e a **fonte de fatos do ramo de serviço** (lê a nota e o ramo `tb_invoice_service` no schema
 do cliente — D-F10).
 
-Quem chama: o **setes-app** (e qualquer front-end do produto) direto, com o MESMO JWT do setes-api
-(RS256 — a nfse-api só tem a chave pública; D-F13). O app manda a REFERÊNCIA da nota; a nfse-api
+Quem chama: o **setes-app** (e qualquer front-end do produto) direto, com o MESMO JWT do produto, assinado
+pela auth-api (RS256 — a nfse-api só tem a chave pública; D-F13, D-AU16). O app manda a REFERÊNCIA da nota; a nfse-api
 coleta no banco tudo o que precisa e controla o ciclo inteiro: envio, autorização, consulta,
 cancelamento no fisco (D-F10).
 
