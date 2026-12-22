@@ -33,8 +33,9 @@ const NE6 = [MERCHANDISE_VOICE_READING.transmissionView, WITHDRAWN_RANGES_VIEW, 
 describe('DEPLOY.E1.P6 — o que o `ops/grants.sql` da nfse-api dá ao setes_api', () => {
   const grants = grantStatements(sql)
 
-  // IBS.E4.P1 (Valdo 2026-12-04, "Sim, comece" — a cerca passa a aceitar a linha do bloco 2b): a 2ª instrução ao setes_api é a da view dos
-  // valores de IBS/CBS do fisco (migration 008), SÓ comentada e SÓ no bloco 2b — outra janela (fiscal-api:IBS.E1.P3, D-IB125), nunca junto da seção 2.
+  // IBS.E4.P1 (Valdo 2026-12-04, "Sim, comece") e IBS.E4.P2 (P-NFSE-5, Valdo 2026-12-22, "Comentada, só no dev"): a 2ª instrução ao
+  // setes_api é a da view dos valores de IBS/CBS do fisco (migration 008), SÓ comentada e SÓ no bloco 2b — o script roda antes do 1º boot;
+  // no dev ela é aplicada à mão, nunca junto da seção 2.
   const TENTATIVAS = `GRANT SELECT ON \`fiscal_api\`.\`${SERVICE_VOICE_READING.transmissionView}\` TO 'setes_api'@'%';`
   const IBSCBS = `GRANT SELECT ON \`fiscal_api\`.\`${SERVICE_AUTHORITY_IBSCBS_VIEW}\` TO 'setes_api'@'%';`
 
@@ -55,6 +56,13 @@ describe('DEPLOY.E1.P6 — o que o `ops/grants.sql` da nfse-api dá ao setes_api
     expect(block2b).toBeGreaterThan(section2Line)
     expect(at[0]).toBeGreaterThan(block2b)
     expect(at[0]).toBeLessThan(section3)
+  })
+
+  it('IBS.E4.P2 (P-NFSE-5): o bloco 2b diz a janela, por que a linha segue comentada e a ordem de aplicar à mão (depois da 008, com a conta do % já existente)', () => {
+    const b2 = sql.slice(sql.indexOf('-- 2b. '), sql.indexOf('-- 3. ')).replace(/\r?\n--\s+/g, ' ')
+    for (const trecho of ['`fiscal-api/reading`', '`fiscal-api:IBS.E1.P3`', 'P-NFSE-5', 'este script roda ANTES do 1º boot', 'DEPOIS da 008',
+      "'setes_api'@'%' já existente", 'cria a conta sem senha', 'nfse-api:IBS.E4.P2']) expect([trecho, b2.includes(trecho)]).toEqual([trecho, true])
+    expect(b2).not.toContain('ainda NÃO é publicado')
   })
 
   it('nenhuma instrução GRANT deste arquivo cita as três views da janela da NE-6 (as linhas são do nfe-api/ops/grants.sql)', () => {

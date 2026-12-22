@@ -82,10 +82,12 @@ GRANT ALL PRIVILEGES ON `fiscal\_api\_adv%`.* TO 'fiscal_api'@'%';
 -- GRANT SELECT ON `fiscal_api`.`vw_invoice_service_transmission` TO 'setes_api'@'%';
 
 -- 2b. IBS.E4.P1 (D-IB124/D-IB125/D-IB126 — `prompt_fase_ibs_cbs.md` §15 no Vault): a view dos VALORES de IBS/CBS que o fisco calculou para
---     a NFS-e (`vw_invoice_service_transmission_ibscbs`, migration 008 desta API). O leitor é do núcleo (`readServiceAuthorityIbscbs`) e
---     ainda NÃO é publicado: sem GRANT e fora de `fiscal-api/reading` até o 1º leitor real — a conferência dos títulos no setes-api (D-IB12).
---     Aplicar SÓ na janela do `fiscal-api:IBS.E1.P3` (a superfície e este GRANT juntos), DEPOIS da 008 (GRANT em view que ainda não existe
---     falha) — nunca junto da seção 2 acima. Esta API não precisa de GRANT para ler: o 'fiscal_api' é dono do banco (seção 1).
+--     a NFS-e (`vw_invoice_service_transmission_ibscbs`, migration 008 desta API). O leitor é do núcleo (`readServiceAuthorityIbscbs`) e sai
+--     em `fiscal-api/reading` pelo `fiscal-api:IBS.E1.P3`, para o 1º leitor real — a conferência dos títulos no setes-api (D-IB12, D-IB146);
+--     o boot do setes-api que o adotar cai sem este GRANT. A linha fica COMENTADA, como a da seção 2 (P-NFSE-5): este script roda ANTES do
+--     1º boot, e a view só nasce no boot. Aplicar à mão, DEPOIS da 008 e só com a conta 'setes_api'@'%' já existente (GRANT a conta que
+--     não existe cria a conta sem senha — seção 5), antes de reiniciar o setes-api com o leitor; nunca junto da seção 2 acima. No dev:
+--     nfse-api:IBS.E4.P2. Esta API não precisa de GRANT para ler: o 'fiscal_api' é dono do banco (seção 1).
 -- GRANT SELECT ON `fiscal_api`.`vw_invoice_service_transmission_ibscbs` TO 'setes_api'@'%';
 
 -- 3. Conferência (critério §12.8-2): pela conexão do 'fiscal_api', um INSERT em setes_<cliente>.tb_invoice_event
