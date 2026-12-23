@@ -14,8 +14,14 @@
 //  (c) um texto com `..` + separador + `fiscal-api` (`'../fiscal-api'`, `` `${x}/../../fiscal-api/dist` ``) ou começando por separador +
 //      `fiscal-api` (`W + '/fiscal-api'`);
 //  (d) a variável `FISCAL_API_DIR` (apontar a irmã por ambiente).
-// O import do pacote (`'fiscal-api'`, `'fiscal-api/access'`), `jest.mock('fiscal-api', …)`, `require.resolve('fiscal-api/package.json')` e
+// O import do pacote (`'fiscal-api'`, `'auth-api/access'`), `jest.mock('fiscal-api', …)`, `require.resolve('fiscal-api/package.json')` e
 // `pkg.dependencies['fiscal-api']` NÃO são violação. Esta cerca exclui a si mesma (as amostras abaixo são violações de propósito).
+//
+// nfse-api:AUTH.E2.P1 (D-AU40, D-AU43): o `access` (veredito de acesso) saiu do núcleo no 8.0.0 e mora na `auth-api/access`. A 2ª
+// cerca deste arquivo (`coreAccessUses`, também pelo AST) recusa as formas de pedir o `access` ao NÚCLEO listadas no comentário dela
+// (o subpath, o import/export nomeado, o acesso e a desestruturação sobre o barril por qualquer ligação, o `import()` dinâmico e o
+// `access` na fábrica do `jest.mock` do barril). O tsc já pega o import que não existe; esta pega o dublê e o `any` que o tsc deixa
+// passar. Limite declarado: a chave variável sobre o barril e o `access` montado em execução por outro nome.
 import fs from 'fs'
 import path from 'path'
 import ts from 'typescript'
@@ -83,7 +89,7 @@ describe('D-F228 — nenhum caminho para a pasta irmã do núcleo (só o pacote 
   it('não dá falso positivo: o pacote pelo nome, comentários e o texto solto', () => {
     for (const ok of [
       "import { erp } from 'fiscal-api'",
-      "import { accessVerdict } from 'fiscal-api/access'",
+      "import { accessVerdict } from 'auth-api/access'",
       "jest.mock('fiscal-api', () => ({ ...jest.requireActual('fiscal-api') }))",
       "const DIR = path.dirname(require.resolve('fiscal-api/package.json'))",
       "const M2 = require.resolve('mysql2/promise', { paths: [path.dirname(require.resolve('fiscal-api/package.json'))] })",
@@ -99,6 +105,158 @@ describe('D-F228 — nenhum caminho para a pasta irmã do núcleo (só o pacote 
     const files = [...walk(path.join(PROJECT_ROOT, 'src')), ...walk(path.join(PROJECT_ROOT, 'scripts'))].filter(f => path.resolve(f) !== SELF)
     expect(files.length).toBeGreaterThan(10)
     const hits = files.flatMap(f => siblingCoreUses(fs.readFileSync(f, 'utf8'), f)
+      .map(h => `${path.relative(PROJECT_ROOT, f).replace(/\\/g, '/')}:${h}`))
+    expect(hits).toEqual([])
+  })
+})
+
+const CORE_MODULES = new Set(['fiscal-api', 'fiscal-api/access'])
+const literalText = (n: ts.Node | undefined): string | null =>
+  n && (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) ? n.text : null
+/** `require('m')`, `jest.requireActual('m')`, `jest.requireMock('m')` ou o `import('m')` dinâmico, com o texto do módulo. */
+const requiredModule = (n: ts.Node): string | null => {
+  if (!ts.isCallExpression(n) || n.arguments.length < 1) return null
+  const callee = n.expression.kind === ts.SyntaxKind.ImportKeyword ? 'import' : n.expression.getText()
+  return /^(?:require|import|jest\.requireActual|jest\.requireMock)$/.test(callee) ? literalText(n.arguments[0]) : null
+}
+const isAccessName = (n: ts.PropertyName | ts.BindingName | undefined): boolean => !!n && (
+  (ts.isIdentifier(n) && n.text === 'access') || (ts.isStringLiteral(n) && n.text === 'access')
+  || (ts.isComputedPropertyName(n) && literalText(n.expression) === 'access'))
+
+/**
+ * Os pontos de um texto-fonte que pedem o `access` ao NÚCLEO (vazio = limpo) — nfse-api:AUTH.E2.P1. Pelo AST (comentário não conta).
+ * Recusa: (a) o módulo `fiscal-api/access` por qualquer via; (b) `access` no import/export nomeado do barril; (c) `.access`, `['access']`
+ * ou `{ access }` desestruturado sobre o que veio do barril — o namespace, o import padrão, o `import x =
+ * require`, a variável de `require*('fiscal-api')` ou a própria chamada; o `import('fiscal-api')` dinâmico; (d) dentro da fábrica de
+ * `jest.mock`/`jest.doMock`/`jest.setMock` do barril, qualquer chave `access` (literal, texto, computada, getter, método, abreviada) ou
+ * atribuição `x.access =`. Fica de fora, como limite: a chave VARIÁVEL sobre o barril (`fiscal[k]` — os testes a usam sobre listas
+ * literais de outras funções) e o `access` montado em execução por outro nome; o tsc e o pacote 8.x, que não o exporta, seguem como 2ª
+ * barreira.
+ */
+export function coreAccessUses(code: string, fileName = 'x.ts'): string[] {
+  const kind = /\.(?:m|c)?js$/.test(fileName) ? ts.ScriptKind.JS : ts.ScriptKind.TS
+  const sf = ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true, kind)
+  const out: string[] = []
+  const at = (n: ts.Node) => `${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: ${n.getText(sf).slice(0, 100)}`
+  const core = new Set<string>()                               // nomes ligados ao barril do núcleo
+  const nameIsAccess = (e: ts.ImportSpecifier | ts.ExportSpecifier) => (e.propertyName ?? e.name).text === 'access'
+  const fromCore = (n: ts.Expression): boolean => {
+    let e: ts.Expression = n
+    while (ts.isParenthesizedExpression(e) || ts.isAwaitExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) e = e.expression
+    return requiredModule(e) === 'fiscal-api' || (ts.isIdentifier(e) && core.has(e.text))
+  }
+  // 1ª passada: quem é o barril
+  const bind = (n: ts.Node): void => {
+    if (ts.isImportDeclaration(n) && literalText(n.moduleSpecifier) === 'fiscal-api' && n.importClause) {
+      if (n.importClause.name) core.add(n.importClause.name.text)
+      const b = n.importClause.namedBindings
+      if (b && ts.isNamespaceImport(b)) core.add(b.name.text)
+    }
+    if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)
+      && literalText(n.moduleReference.expression) === 'fiscal-api') core.add(n.name.text)
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && fromCore(n.initializer)) core.add(n.name.text)
+    ts.forEachChild(n, bind)
+  }
+  bind(sf); bind(sf)                                           // 2 vezes: `const g = f` depois de `const f = require(...)`
+  const visit = (n: ts.Node): void => {
+    if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) {
+      const mod = literalText(n.moduleSpecifier)
+      if (mod === 'fiscal-api/access') out.push(at(n))
+      else if (mod === 'fiscal-api') {
+        if (ts.isImportDeclaration(n)) {
+          const b = n.importClause?.namedBindings
+          if (b && ts.isNamedImports(b) && b.elements.some(nameIsAccess)) out.push(at(n))
+        } else if (!n.exportClause || (ts.isNamedExports(n.exportClause) && n.exportClause.elements.some(nameIsAccess))) {
+          if (n.exportClause) out.push(at(n))
+        }
+      }
+    }
+    if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)
+      && literalText(n.moduleReference.expression) === 'fiscal-api/access') out.push(at(n))
+    const mod = requiredModule(n)
+    if (mod === 'fiscal-api/access') out.push(at(n))
+    if (mod === 'fiscal-api' && ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) out.push(at(n))
+    if (ts.isPropertyAccessExpression(n) && n.name.text === 'access' && fromCore(n.expression)) out.push(at(n))
+    if (ts.isElementAccessExpression(n) && fromCore(n.expression)) {
+      const k = literalText(n.argumentExpression)
+      if (k === 'access') out.push(at(n))                       // `['access']` sobre o barril
+    }
+    if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) && n.initializer && fromCore(n.initializer)
+      && n.name.elements.some(e => isAccessName(e.propertyName ?? e.name) || !!e.dotDotDotToken)) {
+      if (n.name.elements.some(e => isAccessName(e.propertyName ?? e.name))) out.push(at(n))
+    }
+    if (ts.isCallExpression(n) && /^jest\.(?:mock|doMock|setMock)$/.test(n.expression.getText()) && n.arguments.length >= 2) {
+      const m = literalText(n.arguments[0])
+      if (m === 'fiscal-api/access') out.push(at(n))
+      if (m === 'fiscal-api') {
+        const inFactory = (x: ts.Node): void => {
+          if ((ts.isPropertyAssignment(x) || ts.isShorthandPropertyAssignment(x) || ts.isMethodDeclaration(x)
+            || ts.isGetAccessorDeclaration(x) || ts.isSetAccessorDeclaration(x)) && isAccessName(x.name)) out.push(at(x))
+          if (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken
+            && ((ts.isPropertyAccessExpression(x.left) && x.left.name.text === 'access')
+              || (ts.isElementAccessExpression(x.left) && literalText(x.left.argumentExpression) === 'access'))) out.push(at(x))
+          ts.forEachChild(x, inFactory)
+        }
+        inFactory(n.arguments[1])
+      }
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return [...new Set(out)]
+}
+
+describe('AUTH.E2.P1 — o `access` vem da auth-api, nunca do núcleo (D-AU40, D-AU43)', () => {
+  it('a cerca não é cega: pega cada jeito de pedir o access ao núcleo', () => {
+    for (const bad of [
+      "import { access } from 'fiscal-api'",
+      "import { erp, access as acc } from 'fiscal-api'",
+      "import { accessVerdict } from 'fiscal-api/access'",
+      "import * as a from 'fiscal-api/access'",
+      "export { access } from 'fiscal-api'",
+      "import a = require('fiscal-api/access')",
+      "const v = require('fiscal-api').access.ACCESS_VIEWS",
+      "const v = require('fiscal-api')['access']",
+      "const a = require('fiscal-api/access')",
+      "const a = jest.requireActual('fiscal-api').access",
+      "import * as fiscal from 'fiscal-api'\nwireAccess(fiscal.access, l, g)",
+      "jest.mock('fiscal-api', () => { const actual = jest.requireActual('fiscal-api'); return { ...actual, access: { liveIdentity: jest.fn() } } })",
+      "jest.mock('fiscal-api', () => ({ access }))",
+      "jest.mock('fiscal-api/access', () => ({}))",
+      "const { access } = require('fiscal-api')",
+      "const { access: a } = jest.requireActual('fiscal-api')",
+      "const f = require('fiscal-api'); f.access.liveIdentity()",
+      "const f = require(`fiscal-api`); const g = f; g.access",
+      "import fiscal = require('fiscal-api')\nfiscal.access",
+      "import fiscal from 'fiscal-api'\nfiscal.access",
+      "import * as fiscal from 'fiscal-api'\nconst { access } = fiscal",
+      "const m = await import('fiscal-api')",
+      "jest.mock('fiscal-api', () => ({ ['access']: {} }))",
+      "jest.mock('fiscal-api', () => ({ [`access`]: {} }))",
+      "jest.mock('fiscal-api', () => ({ get access() { return {} } }))",
+      "jest.mock('fiscal-api', () => { const o = jest.requireActual('fiscal-api'); o.access = {}; return o })",
+      "jest.doMock('fiscal-api', () => ({ access: {} }))",
+    ]) expect([bad, coreAccessUses(bad).length > 0]).toEqual([bad, true])
+  })
+  it('não dá falso positivo: a auth-api, outro objeto com `access`, comentário e texto solto', () => {
+    for (const ok of [
+      "import * as access from 'auth-api/access'",
+      "import { liveIdentity } from 'auth-api/access'",
+      "jest.mock('auth-api/access', () => ({ __esModule: true, ...jest.requireActual('auth-api/access'), liveIdentity: jest.fn() }))",
+      "import * as fiscal from 'fiscal-api'\nconst k = fiscal.accessKey; const e = fiscal.erp; const h = fiscal['HttpError']",
+      "const f = require('fiscal-api'); const { erp, logger } = f; f.HttpError",
+      "jest.mock('fiscal-api', () => { const actual = jest.requireActual('fiscal-api'); return { ...actual, logger: {} } })",
+      "import * as authAccess from 'auth-api/access'\nwireAccess(authAccess, l, g)",
+      "const x = other.access; const y = { access: 1 }",
+      "jest.mock('fiscal-api', () => ({ ...jest.requireActual('fiscal-api'), erp: { accessKey: 1 } }))",
+      "// antes: import { access } from 'fiscal-api'\nconst z = 1",
+      "const s = \"import { access } from 'fiscal-api'\"",
+    ]) expect([ok, coreAccessUses(ok)]).toEqual([ok, []])
+  })
+  it('o código REAL deste repositório (src + scripts; esta cerca fora) não pede o access ao núcleo', () => {
+    const files = [...walk(path.join(PROJECT_ROOT, 'src')), ...walk(path.join(PROJECT_ROOT, 'scripts'))].filter(f => path.resolve(f) !== SELF)
+    expect(files.length).toBeGreaterThan(10)
+    const hits = files.flatMap(f => coreAccessUses(fs.readFileSync(f, 'utf8'), f)
       .map(h => `${path.relative(PROJECT_ROOT, f).replace(/\\/g, '/')}:${h}`))
     expect(hits).toEqual([])
   })
