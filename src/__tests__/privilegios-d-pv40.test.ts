@@ -8,16 +8,21 @@ import fs from 'fs'
 import path from 'path'
 import * as fiscal from 'fiscal-api'
 import { wireAccess } from './access-stub'
+import * as authAccess from 'auth-api/access'
 import { passScope, requireBranchPrivilege } from '../modules/guards'
 import type { AppContext } from '../context'
 import { webRef } from './fixture-ref'
 
 jest.mock('dotenv/config', () => ({}))
+// AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é a `auth-api/access` (saiu do núcleo no 8.0.0); o dublê fica nela
+jest.mock('auth-api/access', () => ({
+  __esModule: true, ...jest.requireActual('auth-api/access'),
+  accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn(),
+}))
 jest.mock('fiscal-api', () => {
   const actual = jest.requireActual('fiscal-api')
   return {
     __esModule: true, ...actual,
-    access: { ...actual.access, accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn() },
     emissionStillInErp: jest.fn(async () => false),
     erp: { ...actual.erp, orderInterface: jest.fn(async () => 'service-orders') },
   }
@@ -25,7 +30,7 @@ jest.mock('fiscal-api', () => {
 
 const licensedM = jest.fn()   // licença (interface contratada) — o veredito é `access.*`, dublado por ./access-stub
 const grantedM = jest.fn()    // concessão do verbo (pelo NOME — D-PV53)
-wireAccess(fiscal.access, licensedM, grantedM)
+wireAccess(authAccess, licensedM, grantedM)
 const ctx = { pool: {} } as unknown as AppContext
 const USER = { institutionId: 1, userId: 9, role: 'user', schemaName: 'setes_setes' } as any
 const KEYS = ['service-orders', 'orders', 'order-returns']
@@ -41,7 +46,7 @@ describe('o verbo da nfse-api', () => {
   it('nenhum número de privilégio nas APIs fiscais (D-PV49/D-PV53): o núcleo não exporta PRIVILEGE_* e a nfse-api não tem catálogo local', () => {
     expect(Object.keys(fiscal.erp).filter(k => k.startsWith('PRIVILEGE_'))).toEqual([])
     expect(fs.existsSync(path.join(__dirname, '..', 'modules', 'privileges.ts'))).toBe(false)
-    expect(fiscal.access.PRIVILEGE_NAMES).toEqual(expect.arrayContaining(['TRANSMITIR', 'CONSULTAR', 'CANCELAR']))
+    expect(authAccess.PRIVILEGE_NAMES).toEqual(expect.arrayContaining(['TRANSMITIR', 'CONSULTAR', 'CANCELAR']))
   })
 
   it('quem só tem TRANSMITIR não CONSULTA (e vice-versa) — a guarda por nota confere o par exato', async () => {
@@ -56,7 +61,7 @@ describe('o verbo da nfse-api', () => {
   it('a guarda pergunta à biblioteca pelo NOME do verbo, com a interface do ramo', async () => {
     grantedM.mockResolvedValue(true)
     await requireBranchPrivilege(ctx, USER, ref, 'CONSULTAR')
-    expect(fiscal.access.accessVerdict).toHaveBeenCalledWith(ctx.pool, USER, ['service-orders'], 'CONSULTAR')
+    expect(authAccess.accessVerdict).toHaveBeenCalledWith(ctx.pool, USER, ['service-orders'], 'CONSULTAR')
   })
 
   it('a PASSADA do rodízio confere (interface do ramo × CONSULTAR): os ramos em que o usuário só TRANSMITE ficam fora', async () => {
@@ -64,7 +69,7 @@ describe('o verbo da nfse-api', () => {
       (key === 'service-orders' && verb === 'CONSULTAR') || (key === 'orders' && verb === 'TRANSMITIR'))
     const scope = await passScope(ctx, USER, KEYS, 'CONSULTAR')
     expect(scope).toEqual({ interfaces: ['service-orders'], liveOnlyInterfaces: [] })
-    expect(fiscal.access.grantedKeys).toHaveBeenCalledWith(ctx.pool, USER, KEYS, 'CONSULTAR')
+    expect(authAccess.grantedKeys).toHaveBeenCalledWith(ctx.pool, USER, KEYS, 'CONSULTAR')
   })
 })
 

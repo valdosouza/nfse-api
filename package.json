@@ -25,9 +25,10 @@
     "carga:fiscal": "tsx --require tsconfig-paths/register scripts/carga-fiscal.ts"
   },
   "dependencies": {
+    "auth-api": "file:vendor/auth-api-0.6.0.tgz",
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
-    "fiscal-api": "file:vendor/fiscal-api-6.3.0.tgz",
+    "fiscal-api": "file:vendor/fiscal-api-8.1.0.tgz",
     "nodemailer": "10.6.3",
     "pdfkit": "^0.20.2",
     "swagger-ui-express": "^5.0.1",

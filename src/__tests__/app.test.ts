@@ -10,6 +10,7 @@ import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import * as fiscal from 'fiscal-api'
 import { wireAccess, live } from './access-stub'
+import * as authAccess from 'auth-api/access'
 import { MasterKeyRing, ProductTokenVerifier, FsFiscalStorage } from 'fiscal-api'
 import * as tx from '../nfse/transmission'
 import { createApp, loadOpenApi } from '../app'
@@ -21,11 +22,15 @@ import { nfseRoutes } from '../modules/nfse/nfse.routes'
 import { providerRoutes } from '../modules/provider/provider.routes'
 import { refLike, WEB } from './fixture-ref'   // NE-1a parte 2: a nota viaja inteira
 
+// AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é a `auth-api/access` (saiu do núcleo no 8.0.0); o dublê fica nela
+jest.mock('auth-api/access', () => ({
+  __esModule: true, ...jest.requireActual('auth-api/access'),
+  accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn(),
+}))
 jest.mock('fiscal-api', () => {
   const actual = jest.requireActual('fiscal-api')
   return {
     __esModule: true, ...actual,
-    access: { ...actual.access, accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn() },
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
     emissionStillInErp: jest.fn(), anyEmissionStillInErp: jest.fn(),
     erp: { ...actual.erp, orderInterface: jest.fn(), assertInstitutionSchema: jest.fn() },
@@ -44,7 +49,7 @@ jest.mock('../nfse/transmission', () => {
 const erpM = fiscal.erp as unknown as Record<string, jest.Mock>
 const licensedM = jest.fn()   // licença (interface contratada) — costura A1: o veredito é `access.*`, dublado por ./access-stub
 const grantedM = jest.fn()    // concessão do verbo (pelo NOME — D-PV53)
-wireAccess(fiscal.access, licensedM, grantedM)
+wireAccess(authAccess, licensedM, grantedM)
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
 const pubPem = publicKey.export({ type: 'spki', format: 'pem' }) as string
@@ -86,8 +91,9 @@ describe('autenticação — JWT do produto (D-F13)', () => {
   })
 
   it('D-UC9 (costura A1): com a conferência ligada, a SESSÃO viva decide — vínculo morto = 401 SESSION_REVOKED', async () => {
-    const live = fiscal.access.liveIdentity as unknown as jest.Mock
-    live.mockRejectedValueOnce(new fiscal.HttpError(401, 'Sessão revogada', undefined, 'SESSION_REVOKED'))
+    const live = authAccess.liveIdentity as unknown as jest.Mock
+    // AUTH.E2.P1 (D-AU44): a auth-api lança a classe DELA, com a forma do `HttpError` — o dublê usa essa forma, não a classe do núcleo
+    live.mockRejectedValueOnce(Object.assign(new Error('Sessão revogada'), { name: 'HttpError', statusCode: 401, code: 'SESSION_REVOKED' }))
     const r = await request(createApp(ctx({ checkIdentity: true }))).get('/v1/nfse/invoices/10').set('Authorization', `Bearer ${token({ role: 'admin' })}`)
     expect(r.status).toBe(401)
     expect(r.body.code).toBe('SESSION_REVOKED')
@@ -99,11 +105,11 @@ describe('autenticação — JWT do produto (D-F13)', () => {
       { algorithm: 'RS256', keyid: 'k1', expiresIn: '1h', noTimestamp: true })
     const r = await request(createApp(ctx({ checkIdentity: true }))).get('/v1/nfse/invoices/10').set('Authorization', `Bearer ${noIat}`)
     expect([r.status, r.body.code]).toEqual([401, 'UNAUTHORIZED'])
-    expect(fiscal.access.liveIdentity).not.toHaveBeenCalled()
+    expect(authAccess.liveIdentity).not.toHaveBeenCalled()
   })
 
   it('D-AU3 (costura A1): o PERFIL VIVO troca o do token — admin rebaixado a user perde o emitente NA HORA', async () => {
-    ;(fiscal.access.liveIdentity as unknown as jest.Mock).mockImplementationOnce(async (_q: unknown, p: any) => ({ ...p, role: 'user' }))
+    ;(authAccess.liveIdentity as unknown as jest.Mock).mockImplementationOnce(async (_q: unknown, p: any) => ({ ...p, role: 'user' }))
     const r = await request(createApp(ctx({ checkIdentity: true }))).get('/v1/emitter').set('Authorization', `Bearer ${token({ role: 'admin' })}`)
     expect([r.status, r.body.code]).toEqual([403, 'ADMIN_REQUIRED'])
   })

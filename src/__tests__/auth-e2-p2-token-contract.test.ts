@@ -12,17 +12,22 @@ import request from 'supertest'
 import * as fiscal from 'fiscal-api'
 import { MasterKeyRing, ProductTokenVerifier, FsFiscalStorage } from 'fiscal-api'
 import { wireAccess } from './access-stub'
+import * as authAccess from 'auth-api/access'
 import { WORKSPACE } from './voice-kind-fence'
 import * as emitter from '../modules/emitter/emitter.service'
 import * as tx from '../nfse/transmission'
 import { createApp } from '../app'
 import type { AppContext } from '../context'
 
+// AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é a `auth-api/access` (saiu do núcleo no 8.0.0); o dublê fica nela
+jest.mock('auth-api/access', () => ({
+  __esModule: true, ...jest.requireActual('auth-api/access'),
+  accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn(),
+}))
 jest.mock('fiscal-api', () => {
   const actual = jest.requireActual('fiscal-api')
   return {
     __esModule: true, ...actual,
-    access: { ...actual.access, accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn() },
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
     emissionStillInErp: jest.fn(), anyEmissionStillInErp: jest.fn(),
     erp: { ...actual.erp, orderInterface: jest.fn(), assertInstitutionSchema: jest.fn() },
@@ -42,11 +47,11 @@ const vector = JSON.parse(fs.readFileSync(VECTOR_PATH, 'utf8')) as {
   cases: Record<'final_sem_role' | 'final_com_role_legado' | 'selecao' | 'final_sem_iat', { token: string }>
 }
 
-const live = fiscal.access.liveIdentity as unknown as jest.Mock
+const live = authAccess.liveIdentity as unknown as jest.Mock
 const erpM = fiscal.erp as unknown as Record<string, jest.Mock>
 const licensedM = jest.fn()
 const grantedM = jest.fn()
-wireAccess(fiscal.access, licensedM, grantedM)
+wireAccess(authAccess, licensedM, grantedM)
 const pool = { query: jest.fn(async () => [[{ x: 1 }]]), getConnection: jest.fn() } as any
 let tmp: string
 let app: ReturnType<typeof createApp>

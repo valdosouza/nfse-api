@@ -28,8 +28,9 @@ import 'dotenv/config'
 import fs from 'fs'
 import path from 'path'
 import {
-  createFiscalPool, dbConfigFromEnv, runMigrations, MasterKeyRing, FsFiscalStorage, openIssuer, HttpError, invoiceRef, WEB_TERMINAL, access, erp,
+  createFiscalPool, dbConfigFromEnv, runMigrations, MasterKeyRing, FsFiscalStorage, openIssuer, HttpError, invoiceRef, WEB_TERMINAL, erp,
 } from 'fiscal-api'
+import * as access from 'auth-api/access'   // AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é da auth-api
 import { MIGRATION_SETS } from '../src/migrations'
 import { adnAdapter } from '../src/authority/adn'
 import { readServiceInvoice, buildDpsBase, emitterDisplay } from '../src/facts/service-facts'

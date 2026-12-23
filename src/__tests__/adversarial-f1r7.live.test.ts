@@ -68,6 +68,10 @@ import { WEB, refOf, webRef } from './fixture-ref'   // NE-1a parte 2: a nota vi
 const countLiveTransmissions = (q: any, inst: number, environment?: 'H' | 'P') => fiscal.countLiveTransmissions(q, inst, { branches: 'all', environment })
 
 // mesma normalização EM MEMÓRIA das rodadas 1–6: o ramo congelado das notas do dev tem cTribMun "0102" (anterior à D-N26b)
+// AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é a `auth-api/access`; o `dist` dela reexporta por getters (não graváveis), então
+// o harness recebe esta cópia simples e gravável (`jest.requireMock`) — a regra é a REAL
+jest.mock('auth-api/access', () => ({ __esModule: true, ...jest.requireActual('auth-api/access') }))
+const authAccessLive = jest.requireMock('auth-api/access') as any
 jest.mock('../facts/service-facts', () => {
   const actual = jest.requireActual('../facts/service-facts')
   return {
@@ -284,7 +288,7 @@ d('GATE ADVERSARIAL r7 — delta da sessão 2026-10-04 (cópia descartável fisc
     try { harness = await disposableFiscalDb(ROOT, COPY, { turned: false }) } finally { process.chdir(cwd) }
     const base = contextFromEnv(process.env, { adapter: fakeAdapter, checkIdentity: true, pool: harness.pool, verifier: attackVerifier() })
     ctx = { ...base, db: harness.cfg, fiscalDb: harness.cfg.database, storage: new SandboxStorage(base.storage, new FsFiscalStorage(tmpRoot)) }
-    attack = await attackSession(fiscal, harness!.pool, SCHEMA, INST)   // D-F231: acesso VIVO de um admin real — depois do ctx (falhar aqui ainda passa pelo afterAll)
+    attack = await attackSession(authAccessLive, harness!.pool, SCHEMA, INST)   // D-F231: acesso VIVO de um admin real — depois do ctx (falhar aqui ainda passa pelo afterAll)
     expect(ctx.fiscalDb).toBe(COPY)
     expect((await q('SELECT DATABASE() AS db'))[0].db).toBe(COPY)
     // pool PRÓPRIO para os cenários de contenção: espera de trava CURTA na SESSÃO (o servidor não muda)

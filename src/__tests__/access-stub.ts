@@ -1,15 +1,16 @@
 /**
  * Dublê do VEREDITO de acesso para as guardas da nfse-api (costura A1 da auth-api — D-AU3/D-AU6, 2026-10-31). As guardas leem o veredito
- * pela biblioteca única do núcleo (`access.accessVerdict` / `reachableKeys` / `grantedKeys` — a pilha de views publicada no banco do
- * produto); aqui dois predicados respondem por elas, no MESMO formato: super (role 'super' na institution 1) alcança e pode tudo; admin
+ * pela biblioteca única da auth-api (`auth-api/access` desde o nfse-api:AUTH.E2.P1; antes, o `access` do núcleo) — `access.accessVerdict`
+ * / `reachableKeys` / `grantedKeys`, a pilha de views publicada no banco do produto; aqui dois predicados respondem por elas, no MESMO formato: super (role 'super' na institution 1) alcança e pode tudo; admin
  * pode tudo o que alcança (sem consultar concessão); regular só o concedido; alcance = contratado. A semântica REAL das views é provada ao
  * vivo em banco descartável pelo setes-api (`scripts/prove-user-access-views.ts`).
  *
  * Os predicados têm a forma dos dublês de antes da A1 (licença por estabelecimento; concessão por usuário × interface × VERBO pelo NOME —
  * D-PV53), para cada teste seguir provando o que provava:
  *   licensed(pool, schemaName, institutionId, key) · granted(pool, schemaName, userId, key, verbo)
- * Uso: no `jest.mock('fiscal-api', …)`, `access: { ...actual.access, accessVerdict: jest.fn(), reachableKeys: jest.fn(),
- * grantedKeys: jest.fn(), liveIdentity: jest.fn() }`; no `beforeEach`, `wireAccess(fiscal.access, licensedM, grantedM)`.
+ * Uso: `jest.mock('auth-api/access', () => ({ __esModule: true, ...jest.requireActual('auth-api/access'), accessVerdict: jest.fn(),
+ * reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn() }))`, `import * as authAccess from 'auth-api/access'` e,
+ * no `beforeEach`, `wireAccess(authAccess, licensedM, grantedM)`.
  */
 type Who = { institutionId: number; userId: number; schemaName: string; role?: string }
 type Licensed = (q: unknown, schemaName: string, institutionId: number, key: string) => unknown

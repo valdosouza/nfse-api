@@ -26,6 +26,7 @@ import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import * as fiscal from 'fiscal-api'
 import { wireAccess, live } from './access-stub'
+import * as authAccess from 'auth-api/access'
 import * as repo from '../nfse/repository'
 import * as txMod from '../nfse/transmission'
 import { FsFiscalStorage, MasterKeyRing, ProductTokenVerifier } from 'fiscal-api'
@@ -36,11 +37,15 @@ import type { AppContext } from '../context'
 import { webScope, webRef, WEB } from './fixture-ref'   // NE-1a parte 2: a nota viaja inteira
 
 jest.mock('dotenv/config', () => ({}))
+// AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é a `auth-api/access` (saiu do núcleo no 8.0.0); o dublê fica nela
+jest.mock('auth-api/access', () => ({
+  __esModule: true, ...jest.requireActual('auth-api/access'),
+  accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn(),
+}))
 jest.mock('fiscal-api', () => {
   const actual = jest.requireActual('fiscal-api')
   return {
     __esModule: true, ...actual,
-    access: { ...actual.access, accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn() },
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
     openIssuer: jest.fn(actual.openIssuer),
     createFiscalPool: jest.fn(),
@@ -66,7 +71,7 @@ const actualRepo = jest.requireActual('../nfse/repository')
 const erpM = fiscal.erp as unknown as Record<string, jest.Mock>
 const licensedM = jest.fn()   // licença (interface contratada) — costura A1: o veredito é `access.*`, dublado por ./access-stub
 const grantedM = jest.fn()    // concessão do verbo (pelo NOME — D-PV53)
-wireAccess(fiscal.access, licensedM, grantedM)
+wireAccess(authAccess, licensedM, grantedM)
 const fM = fiscal as unknown as Record<string, jest.Mock>
 const repoM = repo as unknown as Record<string, jest.Mock>
 const storageRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nfse-adv-r9-'))

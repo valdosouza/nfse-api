@@ -68,7 +68,8 @@ function codeOf(file: string): string {
  * (`setes_central.${exports.ACCESS_VIEWS.interfaceCatalog}` — `access.licensedKeys`). A cerca resolve SÓ essa forma, pelo `ACCESS_VIEWS`
  * do pacote INSTALADO; chave que não existe nele, valor que não é um nome simples ou qualquer outro `${` seguem recusados.
  */
-const CORE_ACCESS_VIEWS: Record<string, unknown> = require('fiscal-api').access.ACCESS_VIEWS
+// AUTH.E2.P1 (D-AU40, D-AU43): o `access` saiu do núcleo no 8.0.0 — as views publicadas vêm da `auth-api/access` instalada
+const CORE_ACCESS_VIEWS: Record<string, unknown> = require('auth-api/access').ACCESS_VIEWS
 export function resolvePublishedViews(code: string): string {
   return code.replace(/setes_central(`?)\.(`?)\$\{exports\.ACCESS_VIEWS\.([A-Za-z_][A-Za-z0-9_]*)\}/g, (all, a, b, key: string) => {
     const name = Object.prototype.hasOwnProperty.call(CORE_ACCESS_VIEWS, key) ? CORE_ACCESS_VIEWS[key] : undefined

@@ -1,4 +1,5 @@
-import { logger, access, WEB_TERMINAL, HttpError } from 'fiscal-api'
+import { logger, WEB_TERMINAL, HttpError } from 'fiscal-api'
+import * as access from 'auth-api/access'   // AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é da auth-api
 import type { NfseDeps, Actor, RefreshRunReport } from '../nfse/transmission'
 import { refreshOpenServiceTransmissions, PASS_INTERFACES, REFRESH_MIN_MINUTES } from '../nfse/transmission'
 import { turnedServiceEstablishments, serviceEstablishmentStillTurned, TurnedServiceEstablishment } from '../facts/service-facts'
@@ -43,7 +44,7 @@ export interface RefreshWorkerDeps {
   alarms?: AlarmDesk
 }
 
-/** As peças reais: os leitores da fonte de fatos, o `licensedKeys` do núcleo e a passada da composição. */
+/** As peças reais: os leitores da fonte de fatos, o `licensedKeys` da `auth-api/access` (AUTH.E2.P1) e a passada da composição. */
 export function refreshWorkerDeps(deps: NfseDeps & { alarms?: AlarmDesk }): RefreshWorkerDeps {
   return {
     establishments: () => turnedServiceEstablishments(deps.pool, (institutionId, err) =>

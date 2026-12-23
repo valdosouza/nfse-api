@@ -2,8 +2,9 @@ import 'dotenv/config'
 import {
   logger, assertSessionInvariants, assertIssuerModelDomainEnforced, assertIssuerEnvironmentDomainEnforced, assertFamilyViewsReadable, runMigrations,
   assertEstablishmentCertificateCnpjFormEnforced,
-  access, assertFiscalCodeDomainsEnforced, assertSmtpCredentialDomainsEnforced, SERVICE_VOICE_READING, assertServiceAuthorityIbscbsViewReadable,
+  assertFiscalCodeDomainsEnforced, assertSmtpCredentialDomainsEnforced, SERVICE_VOICE_READING, assertServiceAuthorityIbscbsViewReadable,
 } from 'fiscal-api'
+import * as access from 'auth-api/access'   // AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é da auth-api
 import { contextFromEnv } from './context'
 import { createApp } from './app'
 import { KeyProof } from './key-proof'

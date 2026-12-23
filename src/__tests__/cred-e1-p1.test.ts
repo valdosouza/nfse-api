@@ -11,14 +11,19 @@ import request from 'supertest'
 import * as fiscal from 'fiscal-api'
 import { MasterKeyRing, ProductTokenVerifier, FsFiscalStorage } from 'fiscal-api'
 import { wireAccess, live } from './access-stub'
+import * as authAccess from 'auth-api/access'
 import { createApp, loadOpenApi } from '../app'
 import type { AppContext } from '../context'
 
+// AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é a `auth-api/access` (saiu do núcleo no 8.0.0); o dublê fica nela
+jest.mock('auth-api/access', () => ({
+  __esModule: true, ...jest.requireActual('auth-api/access'),
+  accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn(),
+}))
 jest.mock('fiscal-api', () => {
   const actual = jest.requireActual('fiscal-api')
   return {
     __esModule: true, ...actual,
-    access: { ...actual.access, accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn() },
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
     saveProviderFiscalCredential: jest.fn(), endProviderFiscalCredential: jest.fn(), listProviderFiscalCredentials: jest.fn(),
   }
@@ -29,7 +34,7 @@ const saveM = fiscal.saveProviderFiscalCredential as unknown as jest.Mock
 const endM = fiscal.endProviderFiscalCredential as unknown as jest.Mock
 const listM = fiscal.listProviderFiscalCredentials as unknown as jest.Mock
 const loggerM = fiscal.logger as unknown as Record<'info' | 'warn' | 'error', jest.Mock>
-wireAccess(fiscal.access, jest.fn(async () => true), jest.fn(async () => false))
+wireAccess(authAccess, jest.fn(async () => true), jest.fn(async () => false))
 
 const SRC = path.resolve(__dirname, '..')
 const read = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf8')

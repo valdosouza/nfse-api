@@ -47,6 +47,10 @@ import { argumentErrors } from '../../scripts/migrate-args'
 import { refOf, webRef, WEB } from './fixture-ref'   // NE-1a parte 2: a nota viaja inteira
 
 // mesma normalização EM MEMÓRIA das rodadas 1–7: o ramo congelado das notas do dev tem cTribMun "0102" (anterior à D-N26b)
+// AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é a `auth-api/access`; o `dist` dela reexporta por getters (não graváveis), então
+// o harness recebe esta cópia simples e gravável (`jest.requireMock`) — a regra é a REAL
+jest.mock('auth-api/access', () => ({ __esModule: true, ...jest.requireActual('auth-api/access') }))
+const authAccessLive = jest.requireMock('auth-api/access') as any
 jest.mock('../facts/service-facts', () => {
   const actual = jest.requireActual('../facts/service-facts')
   return {
@@ -269,7 +273,7 @@ d('GATE ADVERSARIAL r11 (o "r8" de 2026-10-10) — delta da sessão 2026-10-10 (
     try { harness = await disposableFiscalDb(ROOT, COPY, { turned: false }) } finally { process.chdir(cwd) }
     const base = contextFromEnv(process.env, { adapter: fakeAdapter, checkIdentity: true, pool: harness.pool, verifier: attackVerifier() })
     ctx = { ...base, db: harness.cfg, fiscalDb: harness.cfg.database, storage: new SandboxStorage(base.storage, new FsFiscalStorage(tmpRoot)) }
-    attack = await attackSession(fiscal, harness!.pool, SCHEMA, INST)   // D-F231: acesso VIVO de um admin real — depois do ctx (falhar aqui ainda passa pelo afterAll)
+    attack = await attackSession(authAccessLive, harness!.pool, SCHEMA, INST)   // D-F231: acesso VIVO de um admin real — depois do ctx (falhar aqui ainda passa pelo afterAll)
     expect(ctx.fiscalDb).toBe(COPY)
     expect((await q('SELECT DATABASE() AS db'))[0].db).toBe(COPY)
     shortPool = createFiscalPool(harness.cfg)
@@ -342,7 +346,7 @@ d('GATE ADVERSARIAL r11 (o "r8" de 2026-10-10) — delta da sessão 2026-10-10 (
     // da 3ª sessão de 2026-10-04. Estes testes provam AO VIVO o código daquela sessão (que só tinha rodado unitário na nuvem).
     let spy: { mockRestore(): void }
     beforeAll(async () => { await purge([X, Z, Z2]); await purge([Z], OTHER); await restoreIssuerFromReal(); await restoreCertFromReal(); await turnCopy() })
-    beforeEach(() => { spy = spyContractCut(fiscal) })
+    beforeEach(() => { spy = spyContractCut(authAccessLive) })
     afterEach(() => spy.mockRestore())
     afterAll(async () => { await purge([X, Z, Z2]); await purge([Z], OTHER); await restoreIssuerFromReal(); await restoreCertFromReal() })
 
@@ -405,7 +409,7 @@ d('GATE ADVERSARIAL r11 (o "r8" de 2026-10-10) — delta da sessão 2026-10-10 (
       expect(after.kinds[0]).toBe('F')
       expect(after.attempts).toBe(2)
       expect(after.sent).toBe(1)
-      spy = spyContractCut(fiscal)
+      spy = spyContractCut(authAccessLive)
     })
 
     it('sem achado (D-F47): a AUTORIZADA (A) de ramo cortado NÃO volta ao rodízio — a passada do admin não a consulta nem carimba', async () => {
@@ -422,7 +426,7 @@ d('GATE ADVERSARIAL r11 (o "r8" de 2026-10-10) — delta da sessão 2026-10-10 (
       const control = (await request(app).post('/v1/nfse/refresh').set(bearer(tok())).send({})).body?.data
       expect(control.checked).toBeGreaterThanOrEqual(1)
       expect(await queriedAt(Z)).not.toBeNull()
-      spy = spyContractCut(fiscal)
+      spy = spyContractCut(authAccessLive)
     })
 
     it('sem achado: tentativa de OUTRA institution na MESMA nota não abre nada — e a institution 2 também é barrada pela licença', async () => {

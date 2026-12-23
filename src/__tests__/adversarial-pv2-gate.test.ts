@@ -12,6 +12,7 @@ import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import * as fiscal from 'fiscal-api'
 import { wireAccess, live } from './access-stub'
+import * as authAccess from 'auth-api/access'
 import { MasterKeyRing, ProductTokenVerifier, FsFiscalStorage } from 'fiscal-api'
 import * as tx from '../nfse/transmission'
 import { createApp } from '../app'
@@ -22,11 +23,15 @@ import {
 import { webRef } from './fixture-ref'
 
 jest.mock('dotenv/config', () => ({}))
+// AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é a `auth-api/access` (saiu do núcleo no 8.0.0); o dublê fica nela
+jest.mock('auth-api/access', () => ({
+  __esModule: true, ...jest.requireActual('auth-api/access'),
+  accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn(),
+}))
 jest.mock('fiscal-api', () => {
   const actual = jest.requireActual('fiscal-api')
   return {
     __esModule: true, ...actual,
-    access: { ...actual.access, accessVerdict: jest.fn(), reachableKeys: jest.fn(), grantedKeys: jest.fn(), liveIdentity: jest.fn() },
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
     emissionStillInErp: jest.fn(), anyEmissionStillInErp: jest.fn(),
     erp: { ...actual.erp, orderInterface: jest.fn(), assertInstitutionSchema: jest.fn() },
@@ -45,7 +50,7 @@ jest.mock('../nfse/transmission', () => {
 const erpM = fiscal.erp as unknown as Record<string, jest.Mock>
 const licensedM = jest.fn()   // licença (interface contratada) — costura A1: o veredito é `access.*`, dublado por ./access-stub
 const grantedM = jest.fn()    // concessão do verbo (pelo NOME — D-PV53)
-wireAccess(fiscal.access, licensedM, grantedM)
+wireAccess(authAccess, licensedM, grantedM)
 const stillInErp = fiscal.emissionStillInErp as unknown as jest.Mock
 const anyStillInErp = fiscal.anyEmissionStillInErp as unknown as jest.Mock
 const KEYS = ['service-orders', 'orders', 'order-returns']

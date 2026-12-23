@@ -312,11 +312,11 @@ export function attackVerifier(env: NodeJS.ProcessEnv = process.env): ProductTok
  *  - usuário que NÃO é do ataque passa direto pela biblioteca real.
  * Troca por ATRIBUIÇÃO (não `jest.spyOn`): o `spyContractCut` espia por cima e, no `mockRestore`, devolve ESTE invólucro.
  */
-export async function attackSession(fiscalApi: any, q: { query: (sql: string, p?: any[]) => Promise<any> }, schemaName: string, institutionId: number): Promise<{ liveAdmin: number; restore(): void }> {
+export async function attackSession(accessLib: any, q: { query: (sql: string, p?: any[]) => Promise<any> }, schemaName: string, institutionId: number): Promise<{ liveAdmin: number; restore(): void }> {
   const liveAdmin = await noteByState(q, 'admin vivo do estabelecimento (vw_user_link)',
     `SELECT tb_user_id AS id FROM setes_central.vw_user_link WHERE tb_institution_id = ? AND schema_name = ? AND profile = 'admin'
       ORDER BY tb_user_id LIMIT 1`, [institutionId, schemaName])
-  const a = fiscalApi.access
+  const a = accessLib   // AUTH.E2.P1: o objeto GRAVÁVEL do `auth-api/access` (o `jest.requireMock` do `.live`), não o barril do núcleo
   const orig = { liveIdentity: a.liveIdentity, reachableKeys: a.reachableKeys, accessVerdict: a.accessVerdict, grantedKeys: a.grantedKeys }
   // ataque que se declarou `user`: o perfil viaja no PRÓPRIO `who` (o middleware põe o perfil da sessão no payload que as guardas repassam)
   const isRegular = (who: any) => who?.role === 'user'
@@ -340,15 +340,16 @@ export async function attackSession(fiscalApi: any, q: { query: (sql: string, p?
 }
 
 /**
- * Costura A1 da auth-api (D-AU6, 2026-10-31): o veredito de acesso é a biblioteca `access` do núcleo (views do produto). Os ataques ao
+ * Costura A1 da auth-api (D-AU6, 2026-10-31): o veredito de acesso é a biblioteca `auth-api/access` (views do produto; do núcleo até o
+ * AUTH.E2.P1). Os ataques ao
  * vivo que SIMULAM "o contrato do ramo encerrou" (sem escrever no ERP) espiam as TRÊS leituras dela — alcance, verbo por ramo e
  * veredito —, no lugar da antiga `erp.institutionHasInterface`.
  */
-export function spyContractCut(fiscalApi: any): { mockRestore(): void } {
+export function spyContractCut(accessLib: any): { mockRestore(): void } {
   const spies = [
-    jest.spyOn(fiscalApi.access, 'reachableKeys').mockResolvedValue([]),
-    jest.spyOn(fiscalApi.access, 'grantedKeys').mockResolvedValue([]),
-    jest.spyOn(fiscalApi.access, 'accessVerdict').mockResolvedValue('not-contracted'),
+    jest.spyOn(accessLib, 'reachableKeys').mockResolvedValue([]),
+    jest.spyOn(accessLib, 'grantedKeys').mockResolvedValue([]),
+    jest.spyOn(accessLib, 'accessVerdict').mockResolvedValue('not-contracted'),
   ]
   return { mockRestore: () => spies.forEach(s => s.mockRestore()) }
 }

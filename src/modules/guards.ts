@@ -1,4 +1,5 @@
-import { HttpError, ErrorCodes, InstitutionPayload, isAdmin, isSuper, erp, access, emissionStillInErp, anyEmissionStillInErp, IssuerModel, InvoiceRef } from 'fiscal-api'
+import { HttpError, ErrorCodes, InstitutionPayload, isAdmin, isSuper, erp, emissionStillInErp, anyEmissionStillInErp, IssuerModel, InvoiceRef } from 'fiscal-api'
+import * as access from 'auth-api/access'   // AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é da auth-api
 import type { AppContext } from '../context'
 
 /**
@@ -13,7 +14,8 @@ import type { AppContext } from '../context'
  * o super como para todos.
  *
  * COSTURA A1 da auth-api (D-AU3/D-AU6/D-AU8, Valdo 2026-10-31 — `prompt_frente_auth_api.md`): a REGRA deixou de ser copiada aqui. O
- * veredito (licença × perfil × concessão) é a biblioteca ÚNICA do núcleo (`access` — a pilha de views publicada no banco do produto, lida
+ * veredito (licença × perfil × concessão) é a biblioteca ÚNICA `auth-api/access` (até o AUTH.E2.P1 era o `access` do núcleo; D-AU40,
+ * D-AU43 — a pilha de views publicada no banco do produto, lida
  * VIVA, sem cache); a "licença sozinha" das leituras (Q-N32) é o ALCANCE (`access.reachableKeys`). O privilégio é citado pelo NOME do verbo
  * (D-PV49/D-PV53 — nenhum número de privilégio nas APIs fiscais). O perfil (`isAdmin` do `requireAdmin`) é o VIVO: o middleware troca o
  * `role` do token pelo da sessão (`access.liveIdentity`).

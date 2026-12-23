@@ -33,6 +33,10 @@ import { listRefreshCandidates } from '../nfse/repository'
 import { webScope, refOf, WEB, webRef } from './fixture-ref'   // NE-1a parte 2: a nota viaja inteira
 
 // mesma normalização EM MEMÓRIA das rodadas 1–3: o ramo congelado das notas do dev tem cTribMun "0102" (anterior à D-N26b)
+// AUTH.E2.P1 (D-AU40, D-AU43): o veredito de acesso é a `auth-api/access`; o `dist` dela reexporta por getters (não graváveis), então
+// o harness recebe esta cópia simples e gravável (`jest.requireMock`) — a regra é a REAL
+jest.mock('auth-api/access', () => ({ __esModule: true, ...jest.requireActual('auth-api/access') }))
+const authAccessLive = jest.requireMock('auth-api/access') as any
 jest.mock('../facts/service-facts', () => {
   const actual = jest.requireActual('../facts/service-facts')
   return {
@@ -193,7 +197,7 @@ d('GATE ADVERSARIAL — delta da Rodada 4 (D-F36…D-F40) — banco real (répli
     const base = contextFromEnv(process.env, { adapter: fakeAdapter, checkIdentity: true, pool: harness.pool, verifier: attackVerifier() })
     process.chdir(cwd)
     ctx = { ...base, db: harness.cfg, fiscalDb: harness.cfg.database, storage: new SandboxStorage(base.storage, new FsFiscalStorage(tmpRoot)) }
-    attack = await attackSession(fiscal, harness!.pool, SCHEMA, INST)   // D-F231: acesso VIVO de um admin real — depois do ctx (falhar aqui ainda passa pelo afterAll)
+    attack = await attackSession(authAccessLive, harness!.pool, SCHEMA, INST)   // D-F231: acesso VIVO de um admin real — depois do ctx (falhar aqui ainda passa pelo afterAll)
     expect(ctx.adapter).toBe(fakeAdapter)
     app = createApp(ctx)
     privPem = fs.readFileSync(path.resolve(ROOT, process.env.DEV_JWT_PRIVATE_KEY_PATH ?? '../setes-api/secrets/jwt/setes-api.private.pem'), 'utf8')
