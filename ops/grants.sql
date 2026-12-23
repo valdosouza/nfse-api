@@ -28,6 +28,11 @@ GRANT SELECT ON `setes\_%`.* TO 'fiscal_api'@'%';
 --     `src/__tests__/grants-d-au12.test.ts` (tabela de setes_central lida pelo código ⊂ esta lista; tabela nova lida = linha nova aqui).
 --     A nfe-api usa o MESMO usuário e a cerca dela lê esta lista: o que só ela lê também entra aqui (DEPLOY.E1.P7).
 --     Conferência: com o usuário do serviço, `SELECT password FROM setes_central.tb_user` tem de dar ER_TABLEACCESS_DENIED_ERROR.
+--     nfse-api:AUTH.E2.P1 (D-AU35, D-AU40): a sessão viva e o veredito são lidos pela biblioteca `auth-api/access` nas views PUBLICADAS
+--     pela auth-api — o texto delas é da auth-api, aplicado no central pelo ato da janela da A2. A `vw_user_link` lê o instante da
+--     credencial em `auth_api.tb_user_credential` como DEFINER: o usuário fiscal lê SÓ a view e nunca tem permissão no banco `auth_api`
+--     (nem a credencial, nem a recuperação de senha, nem as falhas de login). A cerca `grants-d-au12.test.ts` recusa toda linha que
+--     conceda ou revogue no banco `auth_api`, ativa ou comentada; a sonda `scripts/prove-grant-auth-view.ts` confere no banco, só lendo.
 GRANT SELECT, SHOW VIEW ON `setes_central`.* TO 'fiscal_api'@'%';
 REVOKE SELECT ON `setes_central`.* FROM 'fiscal_api'@'%';
 GRANT SELECT ON `setes_central`.`tb_institution`          TO 'fiscal_api'@'%';
