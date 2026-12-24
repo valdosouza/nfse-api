@@ -10,7 +10,8 @@
  *   (2) no texto da view, o `password_set_at` sai da credencial no banco `auth_api`, e de nenhuma outra tabela (a D-AU35 aplicada; a
  *       view ainda junta `setes_central.tb_user`, mas só para `active`/`deleted`);
  *   (3) `auth_api.tb_user_credential` é NEGADA (1142, ou 1044 quando a conta não tem nada no banco);
- *   (4) `setes_central.tb_user` é NEGADA (1142);
+ *   (4) `setes_central.tb_user` é NEGADA (1142, por um `SELECT 1`, sem coluna no texto) e nenhuma linha do `SHOW GRANTS` cita a tabela
+ *       (o GRANT só de coluna também é desvio, e o código de erro dele no `SELECT 1` não foi achado em fonte — nfse-api:AUTH.E2.P3);
  *   (5) `setes_central.tb_user_password_reset` é NEGADA (1142), ou já não existe no central (1146, D-AU4);
  *   (6) nenhuma linha do `SHOW GRANTS` da conta cita o banco `auth_api`, e a conta não recebe PAPEL (o `SHOW GRANTS` do MariaDB lista o
  *       papel, não o que ele concede — um papel com SELECT no `auth_api` passaria calado).
@@ -67,14 +68,21 @@ async function main(): Promise<void> {
       out.push({ item: '(2) a view lê a credencial no auth_api', ok: false, detail: errno(err) })
     }
 
+    const grants = (await q('SHOW GRANTS FOR CURRENT_USER()')).map(r => String(Object.values(r)[0]))
+
     const d3 = await denied(q, 'SELECT 1 FROM auth_api.tb_user_credential LIMIT 1', [1142, 1044])
     out.push({ item: '(3) auth_api.tb_user_credential negada', ...d3 })
-    const d4 = await denied(q, 'SELECT password FROM setes_central.tb_user LIMIT 1', [1142])   // 1143 = GRANT de coluna: já é desvio
-    out.push({ item: '(4) setes_central.tb_user negada', ...d4 })
+    // (4) sem coluna no texto: a cerca da senha antiga da auth-api (auth-api:AUTH.E3.P1.T4) recusa citar as colunas da senha do tb_user.
+    // O que o servidor responde a este SELECT 1 da conta com GRANT só de coluna não foi achado em fonte (nfse-api:AUTH.E2.P3, PM-37):
+    // por isso o GRANT de coluna, que já é desvio, é procurado no SHOW GRANTS, com ou sem crase; o (?!\w) separa o tb_user das outras.
+    const d4 = await denied(q, 'SELECT 1 FROM setes_central.tb_user LIMIT 1', [1142])
+    const TB_USER_GRANT = /`?setes_central`?\s*\.\s*`?tb_user`?(?!\w)/i
+    const onTbUser = grants.filter(g => TB_USER_GRANT.test(g))
+    out.push({ item: '(4) setes_central.tb_user negada e sem GRANT de coluna', ok: d4.ok && onTbUser.length === 0,
+      detail: onTbUser.length === 0 ? `${d4.detail}; nenhuma linha no setes_central.tb_user` : `${d4.detail}; ${onTbUser.join(' | ')}` })
     const d5 = await denied(q, 'SELECT 1 FROM setes_central.tb_user_password_reset LIMIT 1', [1142, 1146])
     out.push({ item: '(5) setes_central.tb_user_password_reset negada ou ausente', ...d5 })
 
-    const grants = (await q('SHOW GRANTS FOR CURRENT_USER()')).map(r => String(Object.values(r)[0]))
     const onAuth = grants.filter(g => /\bauth(?:\\?_|`\s*\.\s*`?_?)api\b/i.test(g))
     const roles = grants.filter(g => /^GRANT\s/i.test(g) && !/\sON\s/i.test(g))
     out.push({ item: '(6) SHOW GRANTS sem o banco auth_api e sem papel', ok: onAuth.length === 0 && roles.length === 0,
