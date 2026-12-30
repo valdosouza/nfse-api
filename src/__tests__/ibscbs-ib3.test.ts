@@ -110,8 +110,10 @@ describe('montador do grupo IBS/CBS (D-IB2/D-IB62 — ordem e forma contra o XSD
 
 describe('calendário de leiaute (D-IB81)', () => {
   it('versão por documento × ambiente × INSTANTE; o DPS e o evento levam a versão do calendário', () => {
+    // IBS.E3.P3: o DPS de H depois de 07/12/2026 leva a versão 1.02 (pacote de 08/12/2026); o de P segue 1.01
+    expect(layoutAt('DPS', 'H', new Date('2026-12-20T13:00:00Z')).version).toBe('1.02')
+    expect(layoutAt('DPS', 'P', new Date('2026-12-20T13:00:00Z')).version).toBe('1.01')
     for (const env of ['H', 'P'] as const) {
-      expect(layoutAt('DPS', env, new Date('2026-12-20T13:00:00Z')).version).toBe('1.01')
       expect(layoutAt('EVENT', env, new Date('2027-02-01T00:00:00Z')).version).toBe('1.01')
     }
     expect(buildDpsXml(base, DPS_ID)).toContain('versao="1.01"')

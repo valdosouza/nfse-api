@@ -109,7 +109,7 @@ describe('cerca do calendário para o DEPLOY da linha de P (D-IB111) — linha t
       const k = `${l.document}|${l.environment}|${l.validFrom}`
       expect({ k, repeated: seen.has(k) }).toEqual({ k, repeated: false })
       seen.add(k)
-      expect(['xsd-20260209', 'xsd-20261020']).toContain(l.layout)
+      expect(['xsd-20260209', 'xsd-20261020', 'xsd-20261208']).toContain(l.layout)
       expect(l.version).toMatch(/^\d\.\d{2}$/)
     }
     // todo par (documento, ambiente) tem linha no piso — nenhum ambiente fica sem leiaute num instante qualquer depois de 2000

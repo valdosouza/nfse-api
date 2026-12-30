@@ -20,7 +20,10 @@ const ACERVO = nfseAdnAcervo()
 const XSD_DIR: Record<NfseLayout, string> = {
   'xsd-20260209': path.join(ACERVO, 'xsd', 'Schemas', '1.01'),
   'xsd-20261020': path.join(ACERVO, 'producao-restrita-20261020', 'xsd'),
+  'xsd-20261208': path.join(ACERVO, 'producao-restrita-20261208', 'xsd'),
 }
+/** O sufixo dos arquivos do XSD em cada pacote (IBS.E3.P3: era constante enquanto os dois diziam 1.01). */
+const XSD_SUFFIX: Record<NfseLayout, string> = { 'xsd-20260209': '_v1.01', 'xsd-20261020': '_v1.01', 'xsd-20261208': '_v1.02' }
 
 /** O xmllint (libxml2) — PATH do Git Bash ou o caminho padrão do Git for Windows. null = indisponível (os testes pulam). */
 function findXmllint(): string | null {
@@ -56,11 +59,12 @@ const XSD_FOR_LINT: Record<NfseLayout, string> = { ...XSD_DIR }
 }
 
 let seq = 0
-/** Valida [xml] contra o XSD raiz [root] do pacote [layout]; devolve { ok, out } (a saída do libxml2, para o diagnóstico). */
-function validate(layout: NfseLayout, xml: string, root = 'DPS_v1.01.xsd'): { ok: boolean; out: string } {
+/** Valida [xml] contra o XSD raiz [root] (`DPS`, `pedRegEvento` — sem o sufixo da versão) do pacote [layout]; devolve { ok, out } (a saída do
+ *  libxml2, para o diagnóstico). O pacote de 08/12/2026 entra direto do acervo: o `TSSerieDPS` dele não tem as âncoras do de 09/02. */
+function validate(layout: NfseLayout, xml: string, root = 'DPS'): { ok: boolean; out: string } {
   const file = path.join(TMP, `doc-${++seq}.xml`)
   fs.writeFileSync(file, xml, 'utf8')
-  const r = spawnSync(XMLLINT!, ['--noout', '--nonet', '--schema', path.join(XSD_FOR_LINT[layout], root), file], { encoding: 'utf8' })
+  const r = spawnSync(XMLLINT!, ['--noout', '--nonet', '--schema', path.join(XSD_FOR_LINT[layout], `${root}${XSD_SUFFIX[layout]}.xsd`), file], { encoding: 'utf8' })
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`.replace(/\r/g, '').trim()
   return { ok: r.status === 0 && / validates$/m.test(out), out }
 }
@@ -96,9 +100,11 @@ const base: DpsInput = {
   ibscbs: { cIndOp: '100301', cClassTrib: '000001' },
 }
 const DPS_ID = buildDpsId('4106902', '2', '12345678000195', 900, 42)
+/** P sempre no pacote de 09/02; H na JANELA do pacote de 20/10/2026 (10/11/2026); H depois de 07/12/2026 no de 08/12 (IBS.E3.P3). */
 const AT: Record<NfseLayout, Pick<DpsInput, 'environment' | 'dhEmi'>> = {
   'xsd-20260209': { environment: 'P', dhEmi: '2026-12-20T10:15:30-03:00' },
-  'xsd-20261020': { environment: 'H', dhEmi: '2026-12-20T10:15:30-03:00' },
+  'xsd-20261020': { environment: 'H', dhEmi: '2026-11-10T10:15:30-03:00' },
+  'xsd-20261208': { environment: 'H', dhEmi: '2026-12-20T10:15:30-03:00' },
 }
 const LAYOUTS = Object.keys(XSD_DIR) as NfseLayout[]
 const { ibscbs: _g, ...noGroup } = base
@@ -164,6 +170,36 @@ describe('INCOMPATIBILIDADE dos pacotes (mesma versao="1.01") — o DPS de um re
   })
 })
 
+describe('INCOMPATIBILIDADE com o pacote de 08/12/2026 (versao="1.02") — a recusa da nota 7899 em H, reproduzida (IBS.E3.P3)', () => {
+  itX.each(Object.keys(cases))('%s: a forma de 20/10 recusa no XSD de 08/12 e a de 08/12 recusa no de 20/10 — pelo `versao`', name => {
+    const h1020 = buildDpsXml({ ...cases[name], ...AT['xsd-20261020'] }, DPS_ID)
+    const h1208 = buildDpsXml({ ...cases[name], ...AT['xsd-20261208'] }, DPS_ID)
+    const oldInNew = validate('xsd-20261208', h1020), newInOld = validate('xsd-20261020', h1208)
+    expect({ name, oldInNew: oldInNew.ok }).toEqual({ name, oldInNew: false })
+    expect({ name, newInOld: newInOld.ok }).toEqual({ name, newInOld: false })
+    // a recusa é a do atributo `versao` (o `TVerNFSe` do pacote novo só aceita 1.02) — a mensagem da voz R da nota 7899
+    expect(oldInNew.out).toMatch(/versao/)
+    expect(newInOld.out).toMatch(/versao/)
+  })
+  itX.each(Object.keys(cases))('%s: NÃO é só o `versao` — com ele trocado à mão, a forma de 20/10 segue recusada no XSD de 08/12 (falta o indDest no infDPS), e vice-versa', name => {
+    const h1020 = buildDpsXml({ ...cases[name], ...AT['xsd-20261020'] }, DPS_ID)
+    const h1208 = buildDpsXml({ ...cases[name], ...AT['xsd-20261208'] }, DPS_ID)
+    const oldInNew = validate('xsd-20261208', h1020.replace('versao="1.01"', 'versao="1.02"'))
+    const newInOld = validate('xsd-20261020', h1208.replace('versao="1.02"', 'versao="1.01"'))
+    expect({ name, oldInNew: oldInNew.ok }).toEqual({ name, oldInNew: false })
+    expect({ name, newInOld: newInOld.ok }).toEqual({ name, newInOld: false })
+    expect(oldInNew.out).not.toMatch(/'versao'/)
+    expect(oldInNew.out).toMatch(/indDest/)
+    expect(newInOld.out).toMatch(/indDest/)
+  })
+  itX.each(Object.keys(cases))('%s: o DPS de P (pacote de 09/02) também recusa no XSD de 08/12, e o de 08/12 no de 09/02', name => {
+    const p = buildDpsXml({ ...cases[name], ...AT['xsd-20260209'] }, DPS_ID)
+    const h1208 = buildDpsXml({ ...cases[name], ...AT['xsd-20261208'] }, DPS_ID)
+    expect({ name, pInNew: validate('xsd-20261208', p).ok }).toEqual({ name, pInNew: false })
+    expect({ name, newInP: validate('xsd-20260209', h1208).ok }).toEqual({ name, newInP: false })
+  })
+})
+
 describe('assinatura sobre o <gIBSCBS></gIBSCBS> vazio (D-IB112)', () => {
   const xml = buildDpsXml({ ...base, ...AT['xsd-20261020'] }, DPS_ID)
   it('o grupo vazio sobrevive à assinatura e a verificação passa; adulterar o vazio (vira filho) quebra a assinatura', () => {
@@ -194,6 +230,6 @@ describe('evento de cancelamento: o pedido VALIDA nos dois pacotes (o evento nã
       environment, verAplic: 'nfse-api', cnpjAutor: '12345678000195',
     })
     const signed = signXml(ev, { referenceId: buildEventId(key.slice(0, 50), '101101'), cert: pair.cert, key: pair.key, algorithm: 'sha1' })
-    for (const layout of LAYOUTS) expectValid(layout, signed, `evento ${environment}`, 'pedRegEvento_v1.01.xsd')
+    for (const layout of ['xsd-20260209', 'xsd-20261020'] as const) expectValid(layout, signed, `evento ${environment}`, 'pedRegEvento')
   })
 })

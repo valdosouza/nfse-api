@@ -11,17 +11,23 @@ import type { AuthorityEnvironment } from './types'
  * - NÃO decide o grupo IBS/CBS: o grupo vai sempre que a declaração está no ramo (D-IB13); o leiaute só decide a FORMA dele.
  * - O pedido de EVENTO tem a linha dele (D-IB81) — nunca uma "versão global".
  * - D-IB110: o LEIAUTE é o PACOTE XSD oficial, nomeado pela publicação; a VERSÃO é o atributo `versao` do documento. CONHECIMENTO NEGATIVO:
- *   os dois pacotes vigentes dizem `versao="1.01"` e são INCOMPATÍVEIS (o DPS de um recusa no outro com E1235 — nota 8014 em H, 2026-11-01):
- *   nunca escolher a forma pela versão, nem pelo ambiente (`environment === 'H'`) — quando a produção adotar o pacote novo, ela usa o MESMO id.
- *   O nome não é "NT 009": o pacote de 20/10/2026 traz a NT 009 só em parte (sem `regApIBSCBSSN`, sem notas de ajuste no XSD).
- *   Acervo: `Infra-IA/setes-api/integracoes/nfse-adn/xsd/Schemas/1.01/` (09/02) e `…/producao-restrita-20261020/xsd/` (20/10) +
- *   `…/producao-restrita-20261020/DIFERENCA.md`.
+ *   os pacotes de 09/02 e de 20/10/2026 dizem os DOIS `versao="1.01"` e são INCOMPATÍVEIS (o DPS de um recusa no outro com E1235 — nota
+ *   8014 em H, 2026-11-01); o de 08/12/2026 diz `versao="1.02"` (NT 009 v1.02 — o DPS 1.01 recusa nele com E1235: nota 7899 em H,
+ *   2026-12-07). Nunca escolher a forma pela versão, nem pelo ambiente (`environment === 'H'`) — quando a produção adotar um pacote, ela
+ *   usa o MESMO id. O nome não é "NT 009": o pacote de 20/10/2026 traz a NT 009 só em parte (sem `regApIBSCBSSN`, sem notas de ajuste no
+ *   XSD) e o de 08/12/2026 também não traz os campos do Simples.
+ * - CONHECIMENTO NEGATIVO (IBS.E3.P3): o pacote da produção restrita de 24/11/2026 NÃO tem linha. Ele saiu da página oficial e nenhum DPS
+ *   nosso foi transmitido em H entre 24/11 e 07/12/2026 — linha de passado não se escreve sem prova. Cada linha deste calendário é um
+ *   pacote que este adaptador de fato enviou, ou vai enviar.
+ *   Acervo (no Vault da Setes, fora da pasta de código): `projetos/nfse-api/SUBJECT/NFSE_ADN/integracoes/nfse-adn/` — `xsd/Schemas/1.01/`
+ *   (09/02), `producao-restrita-20261020/xsd/` (20/10) e `producao-restrita-20261208/xsd/` (08/12), cada pasta de produção restrita com o
+ *   `DIFERENCA.md` dela.
  */
 
 export type LayoutDocument = 'DPS' | 'EVENT'
 
 /** O pacote XSD oficial (D-IB110). União FECHADA: leiaute novo = id novo + os `switch` exaustivos do montador acusam onde falta a forma. */
-export type NfseLayout = 'xsd-20260209' | 'xsd-20261020'
+export type NfseLayout = 'xsd-20260209' | 'xsd-20261020' | 'xsd-20261208'
 
 export interface LayoutLine {
   readonly document:    LayoutDocument
@@ -46,11 +52,20 @@ const SINCE_FIRST_SEND = '2000-01-01T00:00:00Z'
  * transmissão em H registrada antes dele — 15/10, pacote antigo — passou o esquema; a de 2026-11-01 no pacote antigo levou E1235).
  */
 const PRODREST_20261020 = '2026-10-20T21:10:00Z'
+/**
+ * A produção restrita passou a validar a NT 009 v1.02 (`versao="1.02"`) em 07/12/2026 — o pacote `xsd-20261208`, publicado em 08/12/2026
+ * na página oficial "Documentação Técnica (Homologação/testes)". A página "Atualizações e Implantações" registra o DIA da troca e não
+ * publica a hora. SUPOSIÇÃO MARCADA: a linha usa o começo desse dia em Brasília (00:00 = 03:00 UTC). A única prova nossa é a recusa do DPS
+ * 1.01 nesse dia (nota 7899, `dhEmi` 17:46:53-03:00, E1235 "The 'versao' attribute is invalid"). A hora não muda nenhuma transmissão real:
+ * o `dhEmi` e o `dhEvento` são sempre o agora.
+ */
+const PRODREST_20261208 = '2026-12-07T03:00:00Z'
 
 // tipado SEM `as` (gates do leiaute, 2026-11-01): documento, ambiente e leiaute de cada linha conferidos pelo compilador
 const LINES: LayoutLine[] = [
   { document: 'DPS',   environment: 'H', validFrom: SINCE_FIRST_SEND,  layout: 'xsd-20260209', version: '1.01' },
   { document: 'DPS',   environment: 'H', validFrom: PRODREST_20261020, layout: 'xsd-20261020', version: '1.01' },
+  { document: 'DPS',   environment: 'H', validFrom: PRODREST_20261208, layout: 'xsd-20261208', version: '1.02' },
   // D-IB111: P segue no pacote de 09/02 até o fisco ANUNCIAR a data — a linha de P entra por deploy antes dela (sem data publicada em 2026-11-01)
   { document: 'DPS',   environment: 'P', validFrom: SINCE_FIRST_SEND,  layout: 'xsd-20260209', version: '1.01' },
   // o pedido de evento é IDÊNTICO nos dois pacotes (`tiposEventos`/`pedRegEvento` iguais byte a byte; os padrões de Id só passaram a aceitar

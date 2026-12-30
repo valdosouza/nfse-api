@@ -7,15 +7,17 @@ import { layoutAt, unknownLayout, NfseLayout } from './layout-calendar'
 import { asNfseAccessKey } from './access-key'
 
 /**
- * Montagem do XML do DPS v1.01 e do pedido de registro de evento (cancelamento
- * e101101), FIEL ao XSD do LEIAUTE vigente (D-IB110 — dois pacotes oficiais, ambos `versao="1.01"`:
- * Infra-IA/setes-api/integracoes/nfse-adn/xsd/Schemas/1.01 = 09/02/2026 e
- * …/producao-restrita-20261020/xsd = 20/10/2026): ordem dos elementos = ordem do `xs:sequence`;
+ * Montagem do XML do DPS e do pedido de registro de evento (cancelamento
+ * e101101), FIEL ao XSD do LEIAUTE vigente (D-IB110 — três pacotes oficiais no acervo do Vault,
+ * `projetos/nfse-api/SUBJECT/NFSE_ADN/integracoes/nfse-adn/`: `xsd/Schemas/1.01` = 09/02/2026 e
+ * `producao-restrita-20261020/xsd` = 20/10/2026, os dois `versao="1.01"`; `producao-restrita-20261208/xsd`
+ * = 08/12/2026, `versao="1.02"`): ordem dos elementos = ordem do `xs:sequence`;
  * opcional só entra se veio; decimais com 2 casas e ponto; strings escapadas; sem espaço/quebra
  * entre tags (Manual 2022 §6.1 d: "não incluir caracteres de formatação").
  * Sem lib de XML: o leiaute é fixo e pequeno — um escapador basta. UM montador: os pacotes diferem em
- * TRÊS costuras (`finNFSe` no `infDPS`, ordem do `cServ`, forma do grupo IBS/CBS), cada uma um `switch`
- * exaustivo sobre o leiaute do calendário — nunca sobre o ambiente nem sobre a versão.
+ * QUATRO costuras (`finNFSe` no `infDPS`, `indDest` no `infDPS`, ordem do `cServ`, forma do grupo IBS/CBS),
+ * cada uma um `switch` exaustivo sobre o leiaute do calendário — nunca sobre o ambiente nem sobre a versão
+ * (o atributo `versao` vem da LINHA do calendário, nunca de constante nem de comparação).
  */
 
 export const NFSE_NS      = 'http://www.sped.fazenda.gov.br/nfse'
@@ -187,14 +189,15 @@ function tomaXml(t: NonNullable<DpsInput['toma']>): string {
   return grp('toma', inner)
 }
 
-/** Costura 2 (D-IB110): `TCCServ` — no pacote de 20/10/2026 o `xDescServ` passou para DEPOIS de `cNBS`/`cIntContrib`. */
+/** Costura 2 (D-IB110): `TCCServ` — desde o pacote de 20/10/2026 o `xDescServ` vem DEPOIS de `cNBS`/`cIntContrib` (o de 08/12/2026 mantém). */
 function cServXml(c: DpsInput['serv']['cServ'], layout: NfseLayout): string {
   const trib = el('cTribNac', digits(c.cTribNac, 'cTribNac', 6)) + el('cTribMun', c.cTribMun ? digits(c.cTribMun, 'cTribMun', 3) : null)
   const desc = el('xDescServ', requiredText(c.xDescServ, 'xDescServ', 2000, true))
   const nbs = el('cNBS', c.cNBS ? exactDigits(c.cNBS, 'cNBS', 9) : null)
   switch (layout) {
     case 'xsd-20260209': return grp('cServ', trib + desc + nbs)
-    case 'xsd-20261020': return grp('cServ', trib + nbs + desc)
+    case 'xsd-20261020':
+    case 'xsd-20261208': return grp('cServ', trib + nbs + desc)
     default: return unknownLayout(layout)
   }
 }
@@ -231,10 +234,11 @@ function valoresXml(v: DpsInput['valores']): string {
  * TCRTCInfoIBSCBS (IB-3 — D-IB2/D-IB62): o grupo IBS/CBS DECLARADO, ÚLTIMO filho de `infDPS`, na ordem do XSD do leiaute (costura 3 —
  * D-IB110). Pacote de 09/02/2026: `finNFSe`, `indFinal`?, `cIndOp`, `tpOper`?, `gRefNFSe`?, `tpEnteGov`?, `indDest`, `dest`?, `imovel`?,
  * `valores/trib/gIBSCBS{CST, cClassTrib, …}`. Pacote de 20/10/2026: o `finNFSe` sai do grupo (vai para o `infDPS`), `cIndOp` vira opcional
- * pelo esquema e `valores/trib{CST, cClassTrib, gIBSCBS?{…só opcionais}}`. Derivados por construção: `finNFSe` = 0 (NFS-e regular —
- * D-IB17), `indDest` = 0 (o destinatário é o próprio tomador; quando o ERP tiver o conceito, vira fato da NOTA) e `CST` = os 3 primeiros
- * dígitos do cClassTrib (E0959). Opcionais fora do 1º release (§5 da fase) nunca saem.
- * No pacote de 20/10/2026 o grupo declarado SEMPRE leva `cIndOp` e o `gIBSCBS` VAZIO: as regras E0859/E0860 e E0960/E0961 os exigem com
+ * pelo esquema e `valores/trib{CST, cClassTrib, gIBSCBS?{…só opcionais}}`. Pacote de 08/12/2026 (NT 009 v1.02 — RF-NFS-30): o `indDest`
+ * TAMBÉM sai do grupo (vai para o `infDPS` — costura 4) e o resto é igual ao de 20/10: `cIndOp`, `valores/trib{CST, cClassTrib, gIBSCBS}`.
+ * Derivados por construção: `finNFSe` = 0 (NFS-e regular — D-IB17), `indDest` = 0 (o destinatário é o próprio tomador; quando o ERP tiver
+ * o conceito, vira fato da NOTA) e `CST` = os 3 primeiros dígitos do cClassTrib (E0959). Opcionais fora do 1º release (§5 da fase) nunca saem.
+ * Desde o pacote de 20/10/2026 o grupo declarado SEMPRE leva `cIndOp` e o `gIBSCBS` VAZIO: as regras E0859/E0860 e E0960/E0961 os exigem com
  * `ind_gIBSCBS = 1` e os proíbem com 0 — e pela D-IB113 o ERP recusa CST com indicador 0 antes de congelar (execução no setes-api em sessão
  * própria; pela D-IB115 a D-IB98 — nada classificado em P — só cai depois dela E da prova em H), então grupo declarado ⇒ indicador 1, por construção (a nfse-api nunca
  * consulta o indicador — D-IB41). Vazio porque os filhos (`cCredPres`, `gTribRegular`, `gDif`) são
@@ -257,22 +261,37 @@ function ibscbsXml(g: DpsIbscbs, layout: NfseLayout): string {
       return grp('IBSCBS', el('finNFSe', '0') + cIndOp + el('indDest', '0') + grp('valores', grp('trib', grp('gIBSCBS', classification))))
     case 'xsd-20261020':
       return grp('IBSCBS', cIndOp + el('indDest', '0') + grp('valores', grp('trib', classification + grp('gIBSCBS', ''))))
+    case 'xsd-20261208':
+      return grp('IBSCBS', cIndOp + grp('valores', grp('trib', classification + grp('gIBSCBS', ''))))   // sem o indDest: ele vai no infDPS
     default: return unknownLayout(layout)
   }
 }
 
-/** Costura 1 (D-IB110): `TCInfDPS` — no pacote de 20/10/2026 o `finNFSe` é OBRIGATÓRIO em TODO DPS (com ou sem o grupo IBS/CBS), entre
+/** Costura 1 (D-IB110): `TCInfDPS` — desde o pacote de 20/10/2026 o `finNFSe` é OBRIGATÓRIO em TODO DPS (com ou sem o grupo IBS/CBS), entre
  *  `cMotivoEmisTI` e `chNFSeRej` (o Anexo I PRODREST imprime o caminho dele dentro do `IBSCBS` — vale o XSD). Só "0" (NFS-e regular — D-IB17). */
 function infDpsFinNFSe(layout: NfseLayout): string {
   switch (layout) {
     case 'xsd-20260209': return ''                       // neste pacote o finNFSe só existe DENTRO do grupo IBSCBS
-    case 'xsd-20261020': return el('finNFSe', '0')
+    case 'xsd-20261020':
+    case 'xsd-20261208': return el('finNFSe', '0')
+    default: return unknownLayout(layout)
+  }
+}
+
+/** Costura 4 (IBS.E3.P3 — RF-NFS-30): `TCInfDPS` — no pacote de 08/12/2026 o `indDest` é OBRIGATÓRIO em TODO DPS (com ou sem tomador, com ou
+ *  sem o grupo IBS/CBS), logo depois do `toma` e antes de `dest`/`interm`/`serv`, e deixou de existir dentro do grupo. Só "0" (o
+ *  destinatário é o próprio tomador — o `dest` nunca sai; quando o ERP tiver o conceito de destinatário, vira fato da NOTA). */
+function infDpsIndDest(layout: NfseLayout): string {
+  switch (layout) {
+    case 'xsd-20260209':
+    case 'xsd-20261020': return ''                       // nestes pacotes o indDest só existe DENTRO do grupo IBSCBS
+    case 'xsd-20261208': return el('indDest', '0')
     default: return unknownLayout(layout)
   }
 }
 
 /**
- * XML do DPS pronto para assinar: `<DPS xmlns versao="1.01"><infDPS Id="…">…</infDPS></DPS>`,
+ * XML do DPS pronto para assinar: `<DPS xmlns versao="…"><infDPS Id="…">…</infDPS></DPS>` (o `versao` é o da linha do calendário),
  * com a declaração `<?xml …?>` (Manual 2022 §6.1 a). Sem Signature — quem assina é `signXml`.
  */
 export function buildDpsXml(input: DpsInput, id: string): string {
@@ -298,6 +317,7 @@ export function buildDpsXml(input: DpsInput, id: string): string {
     el('cLocEmi', digits(input.cLocEmi, 'cLocEmi', 7)) +
     prestXml(input.prest) +
     (input.toma ? tomaXml(input.toma) : '') +
+    infDpsIndDest(layout) +
     servXml(input.serv, layout) +
     valoresXml(input.valores) +
     (input.ibscbs ? ibscbsXml(input.ibscbs, layout) : '')
@@ -350,12 +370,14 @@ export function buildCancelEventXml(input: CancelEventInput): string {
   return XML_DECLARATION + grp('pedRegEvento', grp('infPedReg', inf, ` Id="${buildEventId(chave, EVENT_CANCEL)}"`), ` xmlns="${NFSE_NS}" versao="${version}"`)
 }
 
-/** O pedido de cancelamento é IDÊNTICO nos dois pacotes (D-IB110 — `tiposEventos`/`pedRegEvento` iguais byte a byte); o `switch` exaustivo
- *  obriga a decidir a forma do evento quando um pacote novo entrar na união. */
+/** O pedido de cancelamento tem a MESMA forma nos três pacotes (D-IB110 — nos de 09/02 e de 20/10/2026, `tiposEventos`/`pedRegEvento` iguais
+ *  byte a byte; no de 08/12/2026 só o `versao` muda, e ele vem da linha do calendário); o `switch` exaustivo obriga a decidir a forma do
+ *  evento quando um pacote novo entrar na união. */
 function assertCancelEventForm(layout: NfseLayout): void {
   switch (layout) {
     case 'xsd-20260209':
-    case 'xsd-20261020': return
+    case 'xsd-20261020':
+    case 'xsd-20261208': return
     default: unknownLayout(layout)
   }
 }

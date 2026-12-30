@@ -19,12 +19,21 @@ const PROJECT_ROOT = path.join(__dirname, '..', '..')
 
 /** O acervo oficial da NFS-e (no Vault — `nfse-adn-acervo.ts`; vale na pasta principal e nas worktrees). */
 const ACERVO = nfseAdnAcervo()
-/** O XSD OFICIAL de cada leiaute (D-IB110): o pacote de PRODUÇÃO de 09/02/2026 e o da PRODUÇÃO RESTRITA de 20/10/2026. */
+/** O XSD OFICIAL de cada leiaute (D-IB110): o pacote de PRODUÇÃO de 09/02/2026 e os da PRODUÇÃO RESTRITA de 20/10/2026 e de 08/12/2026. */
 const XSD_DIR: Record<NfseLayout, string> = {
   'xsd-20260209': path.join(ACERVO, 'xsd', 'Schemas', '1.01'),
   'xsd-20261020': path.join(ACERVO, 'producao-restrita-20261020', 'xsd'),
+  'xsd-20261208': path.join(ACERVO, 'producao-restrita-20261208', 'xsd'),
 }
-const xsdOf = (layout: NfseLayout, file = 'tiposComplexos_v1.01.xsd') => fs.readFileSync(path.join(XSD_DIR[layout], file), 'utf8')
+/** O que era constante enquanto os pacotes coincidiam vira tabela por leiaute (IBS.E3.P3): o sufixo dos arquivos do XSD, o `versao` do
+ *  documento e o tipo do `trib` do grupo IBS/CBS. Nos dois pacotes antigos, o valor de sempre. */
+const XSD_SUFFIX: Record<NfseLayout, string> = { 'xsd-20260209': '_v1.01', 'xsd-20261020': '_v1.01', 'xsd-20261208': '_v1.02' }
+const VERSAO: Record<NfseLayout, string> = { 'xsd-20260209': '1.01', 'xsd-20261020': '1.01', 'xsd-20261208': '1.02' }
+const TRIB_TYPE: Record<NfseLayout, string> = {
+  'xsd-20260209': 'TCRTCInfoTributosIBSCBS', 'xsd-20261020': 'TCRTCInfoTribIBSCBS', 'xsd-20261208': 'TCRTCInfoTribIBSCBS',
+}
+/** O arquivo [name] do XSD do pacote (sem o sufixo da versão: `tiposComplexos`, `tiposSimples`, `DPS`…). */
+const xsdOf = (layout: NfseLayout, name = 'tiposComplexos') => fs.readFileSync(path.join(XSD_DIR[layout], `${name}${XSD_SUFFIX[layout]}.xsd`), 'utf8')
 
 interface XsdChild { name: string; required: boolean }
 /**
@@ -93,10 +102,12 @@ const { ibscbs: _semGrupo, ...semGrupo } = base
 const soNbs: DpsInput = semGrupo
 const semNbs: DpsInput = { ...semGrupo, serv: { ...base.serv, cServ: { cTribNac: '010201', xDescServ: 'Suporte mensal' } } }
 
-/** O instante e o ambiente que caem em cada leiaute HOJE (H depois de 20/10/2026 × P sempre no de 09/02 até a linha nova — D-IB111). */
+/** O instante e o ambiente que caem em cada leiaute: P sempre no de 09/02 até a linha nova (D-IB111); H na JANELA do pacote de 20/10/2026
+ *  (10/11/2026 — antes da troca de 07/12/2026); H depois de 07/12/2026 no de 08/12 (IBS.E3.P3). */
 const AT: Record<NfseLayout, Pick<DpsInput, 'environment' | 'dhEmi'>> = {
   'xsd-20260209': { environment: 'P', dhEmi: '2026-12-20T10:15:30-03:00' },
-  'xsd-20261020': { environment: 'H', dhEmi: '2026-12-20T10:15:30-03:00' },
+  'xsd-20261020': { environment: 'H', dhEmi: '2026-11-10T10:15:30-03:00' },
+  'xsd-20261208': { environment: 'H', dhEmi: '2026-12-20T10:15:30-03:00' },
 }
 const LAYOUTS = Object.keys(XSD_DIR) as NfseLayout[]
 
@@ -112,7 +123,7 @@ describe('calendário de leiaute — o LEIAUTE é o pacote, a versão é o atrib
   })
   it('o EVENTO segue no pacote de 09/02 nos dois ambientes (pedRegEvento idêntico nos pacotes)', () => {
     for (const env of ['H', 'P'] as const) expect(layoutAt('EVENT', env, new Date('2026-12-20T00:00:00Z'))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
-    for (const f of ['tiposEventos_v1.01.xsd', 'pedRegEvento_v1.01.xsd', 'evento_v1.01.xsd', 'DPS_v1.01.xsd', 'NFSe_v1.01.xsd']) {
+    for (const f of ['tiposEventos', 'pedRegEvento', 'evento', 'DPS', 'NFSe']) {
       expect({ f, same: xsdOf('xsd-20260209', f) === xsdOf('xsd-20261020', f) }).toEqual({ f, same: true })
     }
   })
@@ -122,7 +133,7 @@ describe('calendário de leiaute — o LEIAUTE é o pacote, a versão é o atrib
     expect(Object.isFrozen(LAYOUT_CALENDAR)).toBe(true)
   })
   it('conhecimento negativo: os dois pacotes dizem a MESMA versão (o leiaute não se distingue por ela)', () => {
-    const ver = (l: NfseLayout) => /<xs:simpleType name="TVerNFSe">[\s\S]*?<\/xs:simpleType>/.exec(xsdOf(l, 'tiposSimples_v1.01.xsd'))?.[0]
+    const ver = (l: NfseLayout) => /<xs:simpleType name="TVerNFSe">[\s\S]*?<\/xs:simpleType>/.exec(xsdOf(l, 'tiposSimples'))?.[0]
     expect(ver('xsd-20261020')).toBe(ver('xsd-20260209'))
     expect(xsdOf('xsd-20261020')).not.toBe(xsdOf('xsd-20260209'))
   })
@@ -140,7 +151,7 @@ describe.each(LAYOUTS)('DPS no leiaute %s — ordem e obrigatórios contra o XSD
   it.each([['com o grupo', 'withGroup'], ['só NBS', 'onlyNbs'], ['sem NBS nem grupo', 'plain']] as const)('infDPS %s segue TCInfDPS', (_n, which) => {
     const xml = { withGroup, onlyNbs, plain }[which]
     conforms(layout, childrenOf(xml, 'infDPS'), 'TCInfDPS')
-    expect(xml).toContain('versao="1.01"')
+    expect(xml).toContain(`versao="${VERSAO[layout]}"`)
   })
   it('cServ segue TCCServ (com e sem NBS)', () => {
     conforms(layout, childrenOf(withGroup, 'cServ'), 'TCCServ')
@@ -148,14 +159,14 @@ describe.each(LAYOUTS)('DPS no leiaute %s — ordem e obrigatórios contra o XSD
   })
   it('o grupo IBS/CBS segue TCRTCInfoIBSCBS e o trib segue o tipo do pacote', () => {
     conforms(layout, childrenOf(withGroup, 'IBSCBS'), 'TCRTCInfoIBSCBS')
-    const tribType = layout === 'xsd-20261020' ? 'TCRTCInfoTribIBSCBS' : 'TCRTCInfoTributosIBSCBS'
-    conforms(layout, childrenOf(withGroup.slice(withGroup.indexOf('<IBSCBS>')), 'trib'), tribType)
+    conforms(layout, childrenOf(withGroup.slice(withGroup.indexOf('<IBSCBS>')), 'trib'), TRIB_TYPE[layout])
     expect(childrenOf(withGroup, 'IBSCBS')[childrenOf(withGroup, 'IBSCBS').length - 1]).toBe('valores')
   })
 })
 
 describe('as TRÊS costuras, exatas (D-IB110/D-IB112)', () => {
-  const p = buildDpsXml({ ...base, ...AT['xsd-20260209'] }, DPS_ID)
+  // P no MESMO instante de H: o último teste do bloco compara os dois byte a byte (o leiaute de P é o mesmo em qualquer data)
+  const p = buildDpsXml({ ...base, ...AT['xsd-20260209'], dhEmi: AT['xsd-20261020'].dhEmi }, DPS_ID)
   const h = buildDpsXml({ ...base, ...AT['xsd-20261020'] }, DPS_ID)
 
   it('pacote de 09/02 (P): igual ao DPS de hoje — finNFSe só dentro do grupo, xDescServ antes do cNBS, CST/cClassTrib em gIBSCBS', () => {
@@ -280,6 +291,15 @@ describe('ADV-NT009-01 na fonte de fatos — o que valida é o que grava (`dpsTe
   })
 })
 
+/** Comparação com a VERSÃO no montador: a palavra `version` de um lado ou do outro, um literal de versão (dígito, ponto, dois dígitos, entre
+ *  aspas) de um lado ou do outro de `==`/`!=`/`===`/`!==`, ou a escolha por `switch (version)`/`case '<versão>'`. */
+const VERSION_LITERAL = /['"`]\d\.\d{2}['"`]/.source
+const VERSION_FENCE = new RegExp([
+  /version\s*[!=]==?/.source, /[!=]==?\s*version\b/.source,
+  `${VERSION_LITERAL}\\s*[!=]==?`, `[!=]==?\\s*${VERSION_LITERAL}`,
+  `case\\s+${VERSION_LITERAL}`, /switch\s*\(\s*version\s*\)/.source,
+].join('|'))
+
 describe('cercas (D-IB110/D-IB111)', () => {
   const builder = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'authority', 'dps-builder.ts'), 'utf8')
   const calendar = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'authority', 'layout-calendar.ts'), 'utf8')
@@ -287,7 +307,17 @@ describe('cercas (D-IB110/D-IB111)', () => {
     const withoutTpAmb = builder.replace(/export function tpAmbOf[\s\S]*?\r?\n}\r?\n/, '')
     expect(withoutTpAmb.length).toBeLessThan(builder.length)
     expect(withoutTpAmb).not.toMatch(/environment\s*[!=]==?\s*['"][HP]['"]/)
-    expect(builder).not.toMatch(/version\s*[!=]==?|['"]1\.01['"]\s*[!=]==?|[!=]==?\s*['"]1\.01['"]/)
+    expect(builder).not.toMatch(VERSION_FENCE)
+  })
+  it('a cerca da versão pega QUALQUER literal de versão (IBS.E3.P3: o calendário já tem 1.01 e 1.02), dos dois lados da comparação', () => {
+    for (const bad of [
+      'if (version === x) {', 'if (version!=y)', "if (v === '1.01') {", "if ('1.02' === v) {", 'if (v !== "1.02")', "v == '1.03'", "'2.00' != v",
+      'x === `1.02`', 'if (x === version) {', "case '1.02': return a", 'switch (version) {',
+    ]) expect({ bad, caught: VERSION_FENCE.test(bad) }).toEqual({ bad, caught: true })
+    // o que o montador FAZ com a versão — escrever a da linha do calendário — não é comparação
+    for (const ok of ['` xmlns="${NFSE_NS}" versao="${version}"`', "const { layout, version } = layoutAt('DPS', e, t)", 'versao="1.02"', "dec2('0.50')"]) {
+      expect({ ok, caught: VERSION_FENCE.test(ok) }).toEqual({ ok, caught: false })
+    }
   })
   it('a forma por leiaute só por `switch` exaustivo com o cinto `unknownLayout` (leiaute novo sem forma não compila)', () => {
     const switches = builder.match(/switch \(layout\) \{[\s\S]*?\r?\n  \}/g) ?? []

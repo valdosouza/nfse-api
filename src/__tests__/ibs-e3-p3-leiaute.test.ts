@@ -10,9 +10,13 @@
 //     que já foi escrito no passado.
 // CONHECIMENTO NEGATIVO: nunca regravar um retrato para "fazer passar". Ele só muda por DECISÃO (linha nova de P no calendário — D-IB111),
 // com o retrato novo gravado do mesmo jeito: antes da mudança de produto.
-import { buildDpsId, buildDpsXml, buildCancelEventXml } from '../authority/dps-builder'
-import { layoutAt } from '../authority/layout-calendar'
+import fs from 'fs'
+import path from 'path'
+import { buildDpsId, buildDpsXml, buildCancelEventXml, parseNfseDeclaration, nfseDpsHasIbscbs } from '../authority/dps-builder'
+import { layoutAt, LAYOUT_CALENDAR, NfseLayout } from '../authority/layout-calendar'
 import type { CancelEventInput, DpsInput } from '../authority/types'
+import { extractDanfseFields } from '../nfse/danfse'
+import { nfseAdnAcervo } from './nfse-adn-acervo'
 
 // o mesmo dado de `leiaute-nt009.test.ts` (base, soNbs, semNbs)
 const base: DpsInput = {
@@ -32,6 +36,8 @@ const semNbs: DpsInput = { ...semGrupo, serv: { ...base.serv, cServ: { cTribNac:
 /** P em 20/12/2026 (depois da troca de H) e H em 10/11/2026 (na janela do pacote de 20/10/2026, antes da troca de 07/12). */
 const P_DEZ: Pick<DpsInput, 'environment' | 'dhEmi'> = { environment: 'P', dhEmi: '2026-12-20T10:15:30-03:00' }
 const H_NOV: Pick<DpsInput, 'environment' | 'dhEmi'> = { environment: 'H', dhEmi: '2026-11-10T10:15:30-03:00' }
+/** H em 20/12/2026: depois da troca — o pacote de 08/12/2026. */
+const H_DEZ: Pick<DpsInput, 'environment' | 'dhEmi'> = { environment: 'H', dhEmi: '2026-12-20T10:15:30-03:00' }
 
 const cancel = (environment: CancelEventInput['environment'], dhEvento: string): string => buildCancelEventXml({
   accessKey: '4'.repeat(50), dhEvento, cMotivo: '1', xMotivo: 'Erro na emissao da nota',
@@ -135,5 +141,118 @@ describe('RETRATO de H ANTES da troca de 07/12/2026 — o que H escreveu na jane
   })
   it('pedido de cancelamento de H em 10/11/2026: igual, byte a byte, ao da base', () => {
     expect(cancel('H', '2026-11-10T10:00:00-03:00')).toBe(RETRATO_H_NOV_CANCELAMENTO)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// o leiaute NOVO de H — pacote de 08/12/2026 (NT 009 v1.02), `versao="1.02"`: o DPS
+// ---------------------------------------------------------------------------
+
+describe('calendário de H — o DPS troca de pacote em 07/12/2026, 00:00 de Brasília (03:00 UTC)', () => {
+  it.each([
+    ['2026-12-07T02:59:59Z', 'xsd-20261020', '1.01'],   // o último segundo do pacote de 20/10/2026
+    ['2026-12-07T03:00:00Z', 'xsd-20261208', '1.02'],   // o instante da linha nova
+    ['2026-12-07T20:46:55Z', 'xsd-20261208', '1.02'],   // a hora da recusa da nota 7899 (o DPS 1.01 levou E1235)
+    ['2026-12-30T12:00:00Z', 'xsd-20261208', '1.02'],
+    ['2027-06-01T00:00:00Z', 'xsd-20261208', '1.02'],
+  ] as const)('em %s o DPS de H está no %s, versão %s', (instante, layout, version) => {
+    expect(layoutAt('DPS', 'H', new Date(instante))).toEqual({ layout, version })
+  })
+  it('a linha nova é UMA, só do DPS de H nesta mudança; nenhuma linha de P aponta o pacote de 08/12 nem a versão 1.02', () => {
+    const novas = LAYOUT_CALENDAR.filter(l => l.document === 'DPS' && l.layout === 'xsd-20261208')
+    expect(novas).toEqual([{ document: 'DPS', environment: 'H', validFrom: '2026-12-07T03:00:00Z', layout: 'xsd-20261208', version: '1.02' }])
+    for (const l of LAYOUT_CALENDAR.filter(x => x.environment === 'P')) {
+      expect([l.document, l.layout, l.version]).toEqual([l.document, 'xsd-20260209', '1.01'])
+    }
+  })
+  it('pelo `dhEmi` ESCRITO (com fuso): 06/12 23:59:59-03:00 ainda sai no pacote de 20/10; 07/12 00:00:00-03:00 já sai no de 08/12', () => {
+    const antes = buildDpsXml({ ...base, environment: 'H', dhEmi: '2026-12-06T23:59:59-03:00' }, DPS_ID)
+    const depois = buildDpsXml({ ...base, environment: 'H', dhEmi: '2026-12-07T00:00:00-03:00' }, DPS_ID)
+    expect(antes).toContain('versao="1.01"')
+    expect(antes).toContain('</toma><serv>')
+    expect(depois).toContain('versao="1.02"')
+    expect(depois).toContain('</toma><indDest>0</indDest><serv>')
+  })
+  it('a versão de CADA linha do calendário é a que o XSD do pacote dela aceita (`TVerNFSe`) — a de 08/12/2026 só aceita 1.02', () => {
+    const acervo = nfseAdnAcervo()
+    const simples: Record<NfseLayout, string> = {
+      'xsd-20260209': path.join(acervo, 'xsd', 'Schemas', '1.01', 'tiposSimples_v1.01.xsd'),
+      'xsd-20261020': path.join(acervo, 'producao-restrita-20261020', 'xsd', 'tiposSimples_v1.01.xsd'),
+      'xsd-20261208': path.join(acervo, 'producao-restrita-20261208', 'xsd', 'tiposSimples_v1.02.xsd'),
+    }
+    const tVerNFSe = (layout: NfseLayout): RegExp => {
+      const type = /<xs:simpleType name="TVerNFSe">[\s\S]*?<\/xs:simpleType>/.exec(fs.readFileSync(simples[layout], 'utf8'))?.[0] ?? ''
+      const pattern = /<xs:pattern value="([^"]+)"\/>/.exec(type)?.[1]
+      if (!pattern) throw new Error(`TVerNFSe sem padrão no pacote ${layout}`)
+      return new RegExp(`^(?:${pattern})$`)
+    }
+    expect(tVerNFSe('xsd-20261208').source).toBe('^(?:1\\.02)$')
+    expect(tVerNFSe('xsd-20261208').test('1.01')).toBe(false)
+    expect(tVerNFSe('xsd-20261020').test('1.02')).toBe(false)
+    for (const l of LAYOUT_CALENDAR) {
+      expect({ l, accepted: tVerNFSe(l.layout).test(l.version) }).toEqual({ l, accepted: true })
+    }
+  })
+})
+
+describe('DPS de H no pacote de 08/12/2026 — as costuras, exatas (RF-NFS-28, RF-NFS-30)', () => {
+  const comGrupo = buildDpsXml({ ...base, ...H_DEZ }, DPS_ID)
+  const soComNbs = buildDpsXml({ ...soNbs, ...H_DEZ }, DPS_ID)
+  const semNada = buildDpsXml({ ...semNbs, ...H_DEZ }, DPS_ID)
+  const semTomador = buildDpsXml({ ...soNbs, ...H_DEZ, toma: undefined }, DPS_ID)
+
+  it('o XML INTEIRO: difere do DPS da janela de 20/10 (o retrato de novembro) só no `versao` e no `indDest`, que sai do grupo e entra depois do `toma` (e no dhEmi do dado)', () => {
+    const esperado = RETRATO_H_NOV_DPS_COM_GRUPO
+      .replace('versao="1.01"', 'versao="1.02"')
+      .replace('<dhEmi>2026-11-10T10:15:30-03:00</dhEmi>', '<dhEmi>2026-12-20T10:15:30-03:00</dhEmi>')
+      .replace('<cIndOp>100301</cIndOp><indDest>0</indDest>', '<cIndOp>100301</cIndOp>')
+      .replace('</toma><serv>', '</toma><indDest>0</indDest><serv>')
+    expect(esperado).not.toBe(RETRATO_H_NOV_DPS_COM_GRUPO)
+    expect(comGrupo).toBe(esperado)
+  })
+  it.each([['com o grupo', comGrupo], ['só com a NBS', soComNbs], ['sem NBS nem grupo', semNada], ['sem tomador', semTomador]])(
+    'DPS %s: `versao="1.02"`, o finNFSe e UM indDest, os dois no infDPS', (_nome, xml) => {
+      expect(xml).toContain('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infDPS Id="')
+      expect(xml).toContain('<tpEmit>1</tpEmit><finNFSe>0</finNFSe><cLocEmi>4106902</cLocEmi>')
+      expect(xml.match(/<finNFSe>/g)).toHaveLength(1)
+      expect(xml.match(/<indDest>/g)).toHaveLength(1)
+      expect(xml).toContain('<indDest>0</indDest><serv>')
+      expect(xml).not.toMatch(/<IBSCBS>[\s\S]*<indDest>/)                  // nunca dentro do grupo
+    })
+  it('com tomador o indDest vem logo depois do `toma`; sem tomador, logo depois do `prest`', () => {
+    expect(comGrupo).toContain('</toma><indDest>0</indDest><serv>')
+    expect(semTomador).toContain('</prest><indDest>0</indDest><serv>')
+    expect(semTomador).not.toContain('<toma>')
+  })
+  it('o grupo IBS/CBS: cIndOp + valores/trib{CST, cClassTrib, gIBSCBS vazio}, último filho do infDPS — sem finNFSe e sem indDest', () => {
+    expect(comGrupo).toContain('<IBSCBS><cIndOp>100301</cIndOp><valores><trib><CST>000</CST><cClassTrib>000001</cClassTrib>'
+      + '<gIBSCBS></gIBSCBS></trib></valores></IBSCBS></infDPS>')
+    for (const xml of [soComNbs, semNada, semTomador]) expect(xml).not.toContain('<IBSCBS>')
+  })
+  it('o cServ segue a ordem do pacote de 20/10 (cNBS antes do xDescServ); sem NBS fica igual ao de sempre', () => {
+    expect(comGrupo).toContain('<cServ><cTribNac>010201</cTribNac><cNBS>115021000</cNBS><xDescServ>Suporte mensal</xDescServ></cServ>')
+    expect(semNada).toContain('<cServ><cTribNac>010201</cTribNac><xDescServ>Suporte mensal</xDescServ></cServ>')
+  })
+  it('nada fora do 1º release: nem `dest` (o indDest é sempre 0), nem os grupos novos da NT 009, nem tpRetPisCofins', () => {
+    for (const no of ['indFinal', 'tpOper', 'tpEnteGov', 'dest', 'interm', 'imovel', 'bensMoveis', 'gReeRepRes', 'vAjusteBC', 'cCredPres', 'gTribRegular', 'gDif', 'tpRetPisCofins']) {
+      expect({ no, present: comGrupo.includes(`<${no}>`) }).toEqual({ no, present: false })
+    }
+  })
+})
+
+describe('a declaração IBS/CBS do DPS de 08/12/2026 é lida de volta igual (ida e volta pela FORMA do documento)', () => {
+  /** A NFS-e autorizada mínima que EMBUTE o DPS montado (o fisco devolve o nosso DPS dentro do infNFSe). */
+  const nfseOf = (dpsXml: string): string => '<?xml version="1.0" encoding="UTF-8"?><NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">'
+    + `<infNFSe Id="NFS${'4'.repeat(50)}"><nNFSe>1</nNFSe>${dpsXml.replace(/^<\?xml[^>]*\?>/, '')}</infNFSe></NFSe>`
+  it('com o grupo: `parseNfseDeclaration`, `nfseDpsHasIbscbs` e o DANFSe devolvem o que o DPS escreveu', () => {
+    const xml = nfseOf(buildDpsXml({ ...base, ...H_DEZ }, DPS_ID))
+    expect(parseNfseDeclaration(xml)).toEqual({ cst: '000', classificationCode: '000001', placeIndicatorCode: '100301', nbs: '115021000' })
+    expect(nfseDpsHasIbscbs(xml)).toBe(true)
+    expect(extractDanfseFields(xml).ibscbs).toMatchObject({ cst: '000', cClassTrib: '000001', cIndOp: '100301', nbs: '115021000' })
+  })
+  it('sem o grupo (o indDest no infDPS NÃO é a declaração): null', () => {
+    const xml = nfseOf(buildDpsXml({ ...soNbs, ...H_DEZ }, DPS_ID))
+    expect(parseNfseDeclaration(xml)).toBeNull()
+    expect(nfseDpsHasIbscbs(xml)).toBe(false)
   })
 })
