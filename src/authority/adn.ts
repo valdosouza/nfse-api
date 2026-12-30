@@ -232,7 +232,7 @@ export const adnAdapter: TaxAuthorityAdapter = {
     // gate R19 (S5 — mesma classe do R18-07): XML que o leitor não lê → ambíguo (502), nunca exceção crua (500, sem alarme)
     let parsed: ReturnType<typeof parseNfseXml>
     try { parsed = parseNfseXml(nfseXml) } catch { throw unknownResponse('nfse-ilegivel', 'transmitir: NFS-e ilegível', status, text) }
-    // ACHADO 5 do gate adversarial: "chave" só é chave com 50 dígitos — fora disso o A
+    // ACHADO 5 do gate adversarial: "chave" só é chave na forma geral de 50 posições (`access-key.ts`) — fora disso o A
     // nasceria com uma chave que o cancelamento (buildEventId) não aceita → 502, nada gravado.
     // R2-2 (a)(b): a resposta tem que ser AO QUE PEDIMOS — a NFS-e embute o DPS: o Id dele é o
     // que enviamos; e a chave do JSON, quando vem, é a mesma do XML. Resposta trocada
@@ -240,7 +240,7 @@ export const adnAdapter: TaxAuthorityAdapter = {
     const jsonKey = asAccessKey(data?.chaveAcesso), xmlKey = asAccessKey(parsed.accessKey)
     if (jsonKey && xmlKey && jsonKey !== xmlKey) throw unknownResponse('nfse-chave-divergente', 'transmitir: chave do JSON ≠ chave da NFS-e', status, text, { foreign: true })
     const accessKey = xmlKey ?? jsonKey
-    if (!accessKey) throw unknownResponse('nfse-sem-chave', 'transmitir: NFS-e sem chave de acesso (50 dígitos)', status, text)
+    if (!accessKey) throw unknownResponse('nfse-sem-chave', 'transmitir: NFS-e sem chave de acesso (50 posições)', status, text)
     if (!parsed.dpsId || parsed.dpsId !== sentDpsId) {
       // D-F98 (c) (= Q-F104, Valdo 2026-10-11): o Id que VEIO é de TERCEIRO (embute o CPF/CNPJ dele) — nunca na mensagem nem no log
       // CONHECIMENTO NEGATIVO (D-F100 = Q-F106 (a), Valdo 2026-10-11): NADA da resposta alheia é guardado — nem hash do Id (CPF se

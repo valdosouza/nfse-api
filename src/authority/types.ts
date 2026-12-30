@@ -124,7 +124,7 @@ export type DpsTpInsc = '1' | '2'
 // ---------------------------------------------------------------------------
 
 export interface CancelEventInput {
-  accessKey:    string                        // chave de 50 dígitos
+  accessKey:    string                        // chave de 50 posições (forma geral — `access-key.ts`)
   dhEvento:     string                        // ISO com fuso
   cMotivo:      '1' | '2' | '9'               // 1 erro na emissão · 2 serviço não prestado · 9 outros
   xMotivo:      string                        // 15–255

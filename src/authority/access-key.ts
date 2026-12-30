@@ -5,31 +5,40 @@ import { FederalId, federalIdOf } from 'fiscal-api'
  * parecer do guardião §4.2/§4.5 do `prompt_frente_cnpj_alfanumerico.md`). É OUTRA peça que a inscrição federal (`fiscal-api` — `FederalId`):
  * a chave EMBUTE a inscrição do emitente em posições fixas.
  *
- *   chave (50)  = cMun(7) + ambGer(1) + tpInsc(1: 1 CPF · 2 CNPJ) + inscrição(14) + nNFSe(13) + AAMM(4) + código(9) + DV(1)
+ *   chave (50)  = cMun(7) + ambGer(1) + tpInsc(1: 1 CPF · 2 CNPJ) + inscrição(14) + nNFSe(13) + AAMM(4) + cauda(10)
+ *     cauda até a NT 009 v1.01      = código(9, numérico) + DV(1)
+ *     cauda da NT 009 v1.02 (2.17)  = série da DPS(5) + código aleatório(4, ACEITA LETRA) + DV(1)        (RF-NFS-31)
  *   Id do DPS   = "DPS" + cMun(7) + tpInsc(1) + inscrição(14, CPF com zeros à esquerda) + série(5) + nDPS(15)  (45)
  *
  * (FAQ nacional 18.4 e os XSD 1.01 de produção restrita — `Infra-IA/setes-api/integracoes/cnpj-alfanumerico/`; conferido nas chaves reais
- * de produção 704–707.) A inscrição segue a forma GERAL da RFB: CNPJ `[0-9A-Z]{12}[0-9]{2}`; CPF = 14 dígitos.
+ * de produção 704–707. A composição da NT 009 v1.02: `tiposSimples_v1.02.xsd` do pacote de 08/12/2026 — `TSIdNFSe`, `TSChaveNFSe` — no
+ * acervo do Vault, `projetos/nfse-api/SUBJECT/NFSE_ADN/integracoes/nfse-adn/producao-restrita-20261208/`, com a `DIFERENCA.md` dele.)
+ * A inscrição segue a forma GERAL da RFB: CNPJ `[0-9A-Z]{12}[0-9]{2}`; CPF = 14 dígitos.
  *
  * REGRA DA LEITURA (a voz é do TERCEIRO): a chave entra pela forma geral e volta como veio — sem tirar caractere, sem DV presumido, em
  * qualquer ambiente/versão. Ler mais estrito que o fisco faria de uma NFS-e AUTORIZADA um 502 ambíguo (D12 do inventário — a nota ficaria
- * autorizada no fisco sem a voz A). Conhecimento NEGATIVO:
+ * autorizada no fisco sem a voz A). UMA forma para as duas composições: quem cunha a chave é o fisco, e a NFS-e emitida na composição
+ * antiga continua existindo (consulta, cancelamento) — a leitura nunca escolhe a forma pelo ambiente nem pela versão. Conhecimento NEGATIVO:
  *   - o DV da chave da NFS-e é do FISCO (o Anexo VI só fala em "representação numérica dos caracteres") — nunca se calcula nem se confere;
- *   - nunca copiar o `TSChaveNFSe` do XSD de produção restrita (`[0-9]{6}([0-9A-Z]{14})[0-9]{30}`): é o recorte da chave de 44 da NF-e
- *     (posições 7–20) colado na de 50 — a inscrição da NFS-e mora nas posições 10–23;
- *   - nunca `replace(/\D/g, '')` numa chave: o CNPJ alfanumérico embutido vira OUTRA chave (ou nenhuma).
+ *   - nunca copiar o `TSChaveNFSe` do XSD: o dos pacotes até 24/11/2026 (`[0-9]{6}([0-9A-Z]{14})[0-9]{30}`) é o recorte da chave de 44 da
+ *     NF-e (posições 7–20) colado na de 50 — a inscrição da NFS-e mora nas posições 10–23; o do pacote de 08/12/2026
+ *     (`[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]`) acerta as posições mas aceita letra no DV da inscrição (posições 22–23), que a RFB
+ *     não admite (RF-NFS-27) — aqui essas duas seguem só dígito;
+ *   - nunca `replace(/\D/g, '')` numa chave: o CNPJ alfanumérico embutido vira OUTRA chave (ou nenhuma) — e o código aleatório também.
  */
 
 /**
- * Forma geral da chave de acesso da NFS-e (50): letra SÓ nas 12 primeiras posições da inscrição (posições 10–21); o resto, dígito. Não
- * presume o domínio do tpInsc nem a forma por tipo — a coerência com o que perguntamos (`sameEmbeddedIssuer`) é que decide de quem é.
+ * Forma geral da chave de acesso da NFS-e (50): letra SÓ nas 12 primeiras posições da inscrição (posições 10–21) e no código aleatório da
+ * NT 009 v1.02 (posições 46–49); o resto, dígito. Superconjunto da forma anterior (`[0-9]{9}[0-9A-Z]{12}[0-9]{29}`): toda chave que era
+ * lida continua lida igual. Não presume o domínio do tpInsc nem a forma por tipo — a coerência com o que perguntamos
+ * (`sameEmbeddedIssuer`) é que decide de quem é.
  */
-export const NFSE_ACCESS_KEY_FORM = /^[0-9]{9}[0-9A-Z]{12}[0-9]{29}$/
+export const NFSE_ACCESS_KEY_FORM = /^[0-9]{9}[0-9A-Z]{12}[0-9]{24}[0-9A-Z]{4}[0-9]$/
 /** Forma geral do Id do DPS (45): "DPS" + cMun(7) + tpInsc(1) + inscrição (letra só nas 12 primeiras) + série(5) + nDPS(15). */
 export const DPS_ID_FORM = /^DPS[0-9]{8}[0-9A-Z]{12}[0-9]{22}$/
 
 /** Mesma forma, para procurar a chave dentro de um texto (corpo que não é o JSON do contrato) — limites de "palavra" ASCII. */
-const ACCESS_KEY_IN_TEXT = /(?<![0-9A-Za-z])[0-9]{9}[0-9A-Z]{12}[0-9]{29}(?![0-9A-Za-z])/
+const ACCESS_KEY_IN_TEXT = /(?<![0-9A-Za-z])[0-9]{9}[0-9A-Z]{12}[0-9]{24}[0-9A-Z]{4}[0-9](?![0-9A-Za-z])/
 
 /** O emitente embutido numa chave ou num Id: o tipo de inscrição + as 14 posições, como vieram. */
 export interface EmbeddedIssuer {
@@ -41,7 +50,7 @@ export interface EmbeddedIssuer {
 const str = (v: unknown): string | null => (typeof v === 'string' ? v.trim() : null)
 
 /**
- * A chave de acesso como VEIO (só sem espaço nas pontas) quando tem a forma geral; senão null. Número em JSON nunca é chave (50 dígitos
+ * A chave de acesso como VEIO (só sem espaço nas pontas) quando tem a forma geral; senão null. Número em JSON nunca é chave (50 posições
  * não cabem num double — o JSON.parse já teria arredondado: aceitar seria aceitar OUTRA chave).
  */
 export function asNfseAccessKey(v: unknown): string | null {

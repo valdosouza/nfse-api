@@ -14,6 +14,7 @@ import { createHash } from 'crypto'
 import { parseXml, firstElement, attrOf, elementsOf, XmlUnreadableError } from 'fiscal-api'
 import { parseNfseXml, parseEventXml, firstText, NFSE_XML, NFSE_NS } from '../authority/dps-builder'
 import { extractDanfseFields } from '../nfse/danfse'
+import { asNfseAccessKey } from '../authority/access-key'
 import {
   legacy_parseNfseXml, legacy_parseEventXml, legacy_firstText, legacy_extractDanfseFields, legacy_sentDpsIdOf, legacy_eventSignature,
 } from './legacy-xml-oracle'
@@ -22,6 +23,8 @@ const WORKSPACE = path.resolve(__dirname, '..', '..', '..')
 const walkXml = (dir: string): string[] => (!fs.existsSync(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true }).flatMap(d =>
   d.isDirectory() ? walkXml(path.join(dir, d.name)) : d.name.endsWith('.xml') ? [path.join(dir, d.name)] : []))
 const label = (f: string) => path.basename(f).replace(/\d{20,}/, '<k>')
+/** A chave na FORMA GERAL de 50 posições e como veio (IBS.E3.P3: desde a NT 009 v1.02 a chave pode ter letra no código aleatório — já não é `^\d{50}$`). */
+const isAccessKey = (k: string | null | undefined): boolean => typeof k === 'string' && asNfseAccessKey(k) === k
 /** A FAMÍLIA do documento = o namespace da RAIZ (NFSE.E7.P4): o arquivo fiscal do dev guarda mais de uma família (a nfe-api grava na mesma
  *  pasta) e a paridade do N17 é do leitor da NFS-e. Documento ilegível ou de raiz sem namespace NÃO tem família: o teste o acusa, nunca o pula. */
 const familyOf = (xml: string): string => { try { return parseXml(xml).documentElement?.namespaceURI || 'sem-namespace' } catch { return 'ilegível' } }
@@ -108,11 +111,11 @@ describe('N17 — paridade no CORPUS REAL do dev (D-NE72)', () => {
     const empties = [...new Set(files.flatMap(f => emptyLeafNames(fs.readFileSync(f, 'utf8'))))].sort()
     expect(empties).toEqual(['CanonicalizationMethod', 'DigestMethod', 'SignatureMethod', 'Transform', 'gIBSCBS'])
   })
-  it('o corpus é lido de verdade (não empata em nulo): toda NFS-e tem chave de 50 dígitos e Id do DPS — e a declaração IBS/CBS igual à que o DPS escreveu, quando ele levou o grupo; todo evento é 101101 GERADO com chave', () => {
+  it('o corpus é lido de verdade (não empata em nulo): toda NFS-e tem chave de 50 posições (forma geral) e Id do DPS — e a declaração IBS/CBS igual à que o DPS escreveu, quando ele levou o grupo; todo evento é 101101 GERADO com chave', () => {
     if (!stored.length) return
     for (const f of files.filter(x => x.endsWith('-nfse.xml'))) {
       const p = parseNfseXml(fs.readFileSync(f, 'utf8'))
-      expect([label(f), /^\d{50}$/.test(p.accessKey ?? ''), /^DPS\d{42}$/.test(p.dpsId ?? ''), !!p.nNFSe, !!p.dhProc]).toEqual([label(f), true, true, true, true])
+      expect([label(f), isAccessKey(p.accessKey), /^DPS\d{42}$/.test(p.dpsId ?? ''), !!p.nNFSe, !!p.dhProc]).toEqual([label(f), true, true, true, true])
     }
     // o `ibscbs` do DANFSe não é comparado com o oráculo (acima): aqui as três folhas da declaração são comparadas com o que o DPS embutido
     // ESCREVEU (pelo texto) — só verdadeiro/falso sai impresso. O piso não deixa a comparação passar VAZIA: em 2026-12-07 o dev tem 1 nota
@@ -125,7 +128,7 @@ describe('N17 — paridade no CORPUS REAL do dev (D-NE72)', () => {
     })).toEqual(declared.map(([f]) => [label(f), true, true, true, true]))
     for (const f of files.filter(x => x.includes('-evt'))) {
       const e = parseEventXml(fs.readFileSync(f, 'utf8'))
-      expect([label(f), e.eventCode, /^EVT/.test(e.eventId ?? ''), /^\d{50}$/.test(e.accessKey ?? '')]).toEqual([label(f), '101101', true, true])
+      expect([label(f), e.eventCode, /^EVT/.test(e.eventId ?? ''), isAccessKey(e.accessKey)]).toEqual([label(f), '101101', true, true])
     }
   })
 })

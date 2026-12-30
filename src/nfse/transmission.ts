@@ -1343,7 +1343,9 @@ async function ibscbsViewOf(
 
 /**
  * D-F85: duas chaves de acesso da NFS-e são do MESMO emitente — chave 50 = cMun(7) + ambGer(1) + tpInsc(1) + inscrição(14) +
- * nNFSe(13) + AAMM(4) + código(9) + DV(1) (Infra-IA/setes-api/integracoes/nfse-adn/README.md; provado nas chaves 704–706).
+ * nNFSe(13) + AAMM(4) + cauda(10): código(9) + DV(1) até a NT 009 v1.01; série(5) + código aleatório(4) + DV(1) na v1.02. O emitente
+ * mora nas MESMAS posições nas duas composições (acervo da NFS-e no Vault: `projetos/nfse-api/SUBJECT/NFSE_ADN/integracoes/nfse-adn/README.md`;
+ * provado nas chaves 704–706).
  */
 function sameIssuerKey(a: string, b: string): boolean {
   return sameEmbeddedIssuer(issuerOfAccessKey(a), issuerOfAccessKey(b))   // D-CJ7: a peça da chave, nunca o recorte copiado

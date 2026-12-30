@@ -308,7 +308,10 @@ export function buildDpsXml(input: DpsInput, id: string): string {
 // Pedido de registro de evento — cancelamento e101101
 // ---------------------------------------------------------------------------
 
-/** "PRE" + chave(50) + código do evento(6) = 59 (TSIdPedRegEvt `PRE[0-9]{56}`; Anexo II linha 13). */
+/**
+ * "PRE" + chave(50) + código do evento(6) = 59 (Anexo II linha 13). O `TSIdPedRegEvt` era `PRE[0-9]{56}` até o pacote de 24/11/2026; o de
+ * 08/12/2026 aceita a chave com letra (na inscrição e no código aleatório — RF-NFS-31). A chave vai COMO VEIO (`echoAccessKey`).
+ */
 export function buildEventId(accessKey: string, eventCode: string): string {
   return `PRE${echoAccessKey(accessKey)}${digits(eventCode, 'código do evento', 6)}`
 }
