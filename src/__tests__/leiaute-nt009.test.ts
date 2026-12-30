@@ -13,20 +13,12 @@ import { layoutAt, LAYOUT_CALENDAR, NfseLayout, assertLayoutCalendar } from '../
 import type { DpsInput } from '../authority/types'
 import { isLayoutRejectedInProduction, LAYOUT_REJECTED_ALARM, EVENT_LAYOUT_REJECTED_ALARM } from '../nfse/transmission'
 import { extractDanfseFields } from '../nfse/danfse'
+import { nfseAdnAcervo } from './nfse-adn-acervo'
 
 const PROJECT_ROOT = path.join(__dirname, '..', '..')
 
-/** A pasta Infra-IA do workspace (sobe a partir do projeto — vale na árvore viva e nas worktrees). */
-function infraIa(): string {
-  let dir = PROJECT_ROOT
-  for (let i = 0; i < 5; i++) {
-    const cand = path.join(dir, 'Infra-IA')
-    if (fs.existsSync(cand)) return cand
-    dir = path.dirname(dir)
-  }
-  throw new Error('Infra-IA não encontrada acima do projeto')
-}
-const ACERVO = path.join(infraIa(), 'setes-api', 'integracoes', 'nfse-adn')
+/** O acervo oficial da NFS-e (no Vault — `nfse-adn-acervo.ts`; vale na pasta principal e nas worktrees). */
+const ACERVO = nfseAdnAcervo()
 /** O XSD OFICIAL de cada leiaute (D-IB110): o pacote de PRODUÇÃO de 09/02/2026 e o da PRODUÇÃO RESTRITA de 20/10/2026. */
 const XSD_DIR: Record<NfseLayout, string> = {
   'xsd-20260209': path.join(ACERVO, 'xsd', 'Schemas', '1.01'),

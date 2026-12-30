@@ -9,18 +9,9 @@ import forge from 'node-forge'
 import { signXml, verifyXml } from 'fiscal-api'
 import { buildDpsId, buildDpsXml } from '../authority/dps-builder'
 import type { DpsInput } from '../authority/types'
+import { nfseAdnAcervo } from './nfse-adn-acervo'
 
-const PROJECT_ROOT = path.join(__dirname, '..', '..')
-function infraIa(): string {
-  let dir = PROJECT_ROOT
-  for (let i = 0; i < 5; i++) {
-    const cand = path.join(dir, 'Infra-IA')
-    if (fs.existsSync(cand)) return cand
-    dir = path.dirname(dir)
-  }
-  throw new Error('Infra-IA não encontrada acima do projeto')
-}
-const ACERVO = path.join(infraIa(), 'setes-api', 'integracoes', 'nfse-adn')
+const ACERVO = nfseAdnAcervo()
 const COMPLEX = {
   'xsd-20260209': fs.readFileSync(path.join(ACERVO, 'xsd', 'Schemas', '1.01', 'tiposComplexos_v1.01.xsd'), 'utf8'),
   'xsd-20261020': fs.readFileSync(path.join(ACERVO, 'producao-restrita-20261020', 'xsd', 'tiposComplexos_v1.01.xsd'), 'utf8'),

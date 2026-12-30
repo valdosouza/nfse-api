@@ -14,18 +14,9 @@ import { signXml, verifyXml } from 'fiscal-api'
 import { buildDpsId, buildDpsXml, buildCancelEventXml, buildEventId } from '../authority/dps-builder'
 import { layoutAt, NfseLayout } from '../authority/layout-calendar'
 import type { DpsInput } from '../authority/types'
+import { nfseAdnAcervo } from './nfse-adn-acervo'
 
-const PROJECT_ROOT = path.join(__dirname, '..', '..')
-function infraIa(): string {
-  let dir = PROJECT_ROOT
-  for (let i = 0; i < 5; i++) {
-    const cand = path.join(dir, 'Infra-IA')
-    if (fs.existsSync(cand)) return cand
-    dir = path.dirname(dir)
-  }
-  throw new Error('Infra-IA não encontrada acima do projeto')
-}
-const ACERVO = path.join(infraIa(), 'setes-api', 'integracoes', 'nfse-adn')
+const ACERVO = nfseAdnAcervo()
 const XSD_DIR: Record<NfseLayout, string> = {
   'xsd-20260209': path.join(ACERVO, 'xsd', 'Schemas', '1.01'),
   'xsd-20261020': path.join(ACERVO, 'producao-restrita-20261020', 'xsd'),

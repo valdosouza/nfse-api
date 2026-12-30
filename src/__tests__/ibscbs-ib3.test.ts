@@ -12,21 +12,13 @@ import type { DpsInput } from '../authority/types'
 import { declarationForDps } from '../facts/service-facts'
 import { fillAuthorityIbscbs } from '../nfse/repository'
 import { readFiscalIbscbs, recordIbscbsValues } from '../nfse/ibscbs-values'
+import { nfseAdnAcervo } from './nfse-adn-acervo'
 
 const PROJECT_ROOT = path.join(__dirname, '..', '..')
 const SRC = path.join(PROJECT_ROOT, 'src')
 
-/** A pasta Infra-IA do workspace (sobe a partir do projeto — vale na árvore viva e na worktree `ib3`). */
-function infraIa(): string {
-  let dir = PROJECT_ROOT
-  for (let i = 0; i < 5; i++) {
-    const cand = path.join(dir, 'Infra-IA')
-    if (fs.existsSync(cand)) return cand
-    dir = path.dirname(dir)
-  }
-  throw new Error('Infra-IA não encontrada acima do projeto')
-}
-const XSD = fs.readFileSync(path.join(infraIa(), 'setes-api', 'integracoes', 'nfse-adn', 'xsd', 'Schemas', '1.01', 'tiposComplexos_v1.01.xsd'), 'utf8')
+/** O XSD oficial do pacote de 09/02/2026, no acervo da NFS-e (no Vault — `nfse-adn-acervo.ts`). */
+const XSD = fs.readFileSync(path.join(nfseAdnAcervo(), 'xsd', 'Schemas', '1.01', 'tiposComplexos_v1.01.xsd'), 'utf8')
 
 /** A sequência de elementos FILHOS do tipo complexo [name] no XSD oficial (os tipos aninhados têm nome próprio). */
 function xsdSequence(name: string): string[] {
