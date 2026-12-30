@@ -347,8 +347,9 @@ function echoAccessKey(accessKey: string): string {
 }
 
 /**
- * `<pedRegEvento xmlns versao="1.01"><infPedReg Id="PRE…">tpAmb, verAplic, dhEvento,
- * CNPJAutor|CPFAutor, chNFSe, e101101{xDesc fixo, cMotivo, xMotivo}</infPedReg></pedRegEvento>`.
+ * `<pedRegEvento xmlns versao="…"><infPedReg Id="PRE…">tpAmb, verAplic, dhEvento,
+ * CNPJAutor|CPFAutor, chNFSe, e101101{xDesc fixo, cMotivo, xMotivo}</infPedReg></pedRegEvento>` — o `versao` é o da linha do EVENTO no
+ * calendário, pelo instante do `dhEvento` e pelo ambiente (1.01 nos pacotes de 09/02 e de 20/10/2026; 1.02 no de 08/12/2026).
  * O XSD não tem número/sequencial do pedido: o sequencial só existe no Id `EVT…` que o fisco cunha.
  */
 export function buildCancelEventXml(input: CancelEventInput): string {

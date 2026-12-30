@@ -158,9 +158,12 @@ describe('calendário de H — o DPS troca de pacote em 07/12/2026, 00:00 de Bra
   ] as const)('em %s o DPS de H está no %s, versão %s', (instante, layout, version) => {
     expect(layoutAt('DPS', 'H', new Date(instante))).toEqual({ layout, version })
   })
-  it('a linha nova é UMA, só do DPS de H nesta mudança; nenhuma linha de P aponta o pacote de 08/12 nem a versão 1.02', () => {
-    const novas = LAYOUT_CALENDAR.filter(l => l.document === 'DPS' && l.layout === 'xsd-20261208')
-    expect(novas).toEqual([{ document: 'DPS', environment: 'H', validFrom: '2026-12-07T03:00:00Z', layout: 'xsd-20261208', version: '1.02' }])
+  it('as linhas do pacote novo são DUAS, as duas de H e no MESMO instante (DPS e evento); nenhuma linha de P aponta o pacote de 08/12 nem a versão 1.02', () => {
+    const novas = LAYOUT_CALENDAR.filter(l => l.layout === 'xsd-20261208' || l.version === '1.02')
+    expect(novas).toEqual([
+      { document: 'DPS', environment: 'H', validFrom: '2026-12-07T03:00:00Z', layout: 'xsd-20261208', version: '1.02' },
+      { document: 'EVENT', environment: 'H', validFrom: '2026-12-07T03:00:00Z', layout: 'xsd-20261208', version: '1.02' },
+    ])
     for (const l of LAYOUT_CALENDAR.filter(x => x.environment === 'P')) {
       expect([l.document, l.layout, l.version]).toEqual([l.document, 'xsd-20260209', '1.01'])
     }
@@ -254,5 +257,46 @@ describe('a declaração IBS/CBS do DPS de 08/12/2026 é lida de volta igual (id
     const xml = nfseOf(buildDpsXml({ ...soNbs, ...H_DEZ }, DPS_ID))
     expect(parseNfseDeclaration(xml)).toBeNull()
     expect(nfseDpsHasIbscbs(xml)).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// o leiaute NOVO de H — pacote de 08/12/2026, `versao="1.02"`: o pedido de evento (cancelamento)
+// ---------------------------------------------------------------------------
+
+describe('calendário de H — o pedido de evento troca de versão junto com o DPS, em 07/12/2026 03:00 UTC', () => {
+  it('antes da troca a versão é 1.01 (o leiaute da janela de 20/10 a 07/12 não é afirmado aqui: o pedido é idêntico nos dois pacotes antigos)', () => {
+    expect(layoutAt('EVENT', 'H', new Date('2026-10-15T12:00:00Z'))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
+    expect(layoutAt('EVENT', 'H', new Date('2026-11-10T13:00:00Z')).version).toBe('1.01')
+    expect(layoutAt('EVENT', 'H', new Date('2026-12-07T02:59:59Z')).version).toBe('1.01')
+  })
+  it.each(['2026-12-07T03:00:00Z', '2026-12-07T20:46:55Z', '2026-12-30T12:00:00Z', '2027-06-01T00:00:00Z'])('em %s o evento de H está no pacote de 08/12/2026, versão 1.02', instante => {
+    expect(layoutAt('EVENT', 'H', new Date(instante))).toEqual({ layout: 'xsd-20261208', version: '1.02' })
+  })
+  it('em H o DPS e o evento levam SEMPRE a mesma versão (nunca um DPS 1.02 com o cancelamento dele em 1.01)', () => {
+    const viradas = LAYOUT_CALENDAR.filter(l => l.environment === 'H').map(l => Date.parse(l.validFrom))
+    for (const t of viradas.flatMap(v => [v - 1000, v, v + 1000]).filter(t => t >= Date.parse('2000-01-01T00:00:00Z'))) {
+      const instante = new Date(t)
+      expect({ t: instante.toISOString(), evento: layoutAt('EVENT', 'H', instante).version })
+        .toEqual({ t: instante.toISOString(), evento: layoutAt('DPS', 'H', instante).version })
+    }
+  })
+})
+
+describe('pedido de cancelamento de H no pacote de 08/12/2026 — a mesma forma, `versao="1.02"`', () => {
+  it('o XML INTEIRO: difere do pedido de novembro (o retrato) só no `versao` (e no dhEvento do dado)', () => {
+    const esperado = RETRATO_H_NOV_CANCELAMENTO
+      .replace('versao="1.01"', 'versao="1.02"')
+      .replace('<dhEvento>2026-11-10T10:00:00-03:00</dhEvento>', '<dhEvento>2026-12-20T10:00:00-03:00</dhEvento>')
+    expect(esperado).not.toBe(RETRATO_H_NOV_CANCELAMENTO)
+    expect(cancel('H', '2026-12-20T10:00:00-03:00')).toBe(esperado)
+  })
+  it('só difere do pedido de P no tpAmb e no `versao`', () => {
+    const h = cancel('H', '2026-12-20T10:00:00-03:00')
+    expect(h.replace('<tpAmb>2</tpAmb>', '<tpAmb>1</tpAmb>').replace('versao="1.02"', 'versao="1.01"')).toBe(RETRATO_P_CANCELAMENTO)
+  })
+  it('pelo `dhEvento` ESCRITO (com fuso): 06/12 23:59:59-03:00 ainda sai 1.01; 07/12 00:00:00-03:00 já sai 1.02', () => {
+    expect(cancel('H', '2026-12-06T23:59:59-03:00')).toContain('<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">')
+    expect(cancel('H', '2026-12-07T00:00:00-03:00')).toContain('<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">')
   })
 })

@@ -9,7 +9,8 @@ import type { AuthorityEnvironment } from './types'
  * - Consultado pelo INSTANTE da transmissão (o `dhEmi`/`dhEvento` real) e pelo ambiente CONGELADO da tentativa — nunca pela competência
  *   (`dCompet`): leiaute ≠ obrigação (a obrigação é do ERP, por competência — `ibscbsObligationStart`, IB-2).
  * - NÃO decide o grupo IBS/CBS: o grupo vai sempre que a declaração está no ramo (D-IB13); o leiaute só decide a FORMA dele.
- * - O pedido de EVENTO tem a linha dele (D-IB81) — nunca uma "versão global".
+ * - O pedido de EVENTO tem a linha dele (D-IB81) — nunca uma "versão global". Quando o pacote novo muda o `versao` do pedido, a linha do
+ *   evento entra no MESMO deploy e no MESMO `validFrom` da linha do DPS do ambiente.
  * - D-IB110: o LEIAUTE é o PACOTE XSD oficial, nomeado pela publicação; a VERSÃO é o atributo `versao` do documento. CONHECIMENTO NEGATIVO:
  *   os pacotes de 09/02 e de 20/10/2026 dizem os DOIS `versao="1.01"` e são INCOMPATÍVEIS (o DPS de um recusa no outro com E1235 — nota
  *   8014 em H, 2026-11-01); o de 08/12/2026 diz `versao="1.02"` (NT 009 v1.02 — o DPS 1.01 recusa nele com E1235: nota 7899 em H,
@@ -68,9 +69,12 @@ const LINES: LayoutLine[] = [
   { document: 'DPS',   environment: 'H', validFrom: PRODREST_20261208, layout: 'xsd-20261208', version: '1.02' },
   // D-IB111: P segue no pacote de 09/02 até o fisco ANUNCIAR a data — a linha de P entra por deploy antes dela (sem data publicada em 2026-11-01)
   { document: 'DPS',   environment: 'P', validFrom: SINCE_FIRST_SEND,  layout: 'xsd-20260209', version: '1.01' },
-  // o pedido de evento é IDÊNTICO nos dois pacotes (`tiposEventos`/`pedRegEvento` iguais byte a byte; os padrões de Id só passaram a aceitar
-  // letras na inscrição) — a linha do evento segue no pacote de 09/02 nos dois ambientes; linha nova só quando o EVENTO mudar
+  // o pedido de evento é IDÊNTICO nos pacotes de 09/02 e de 20/10/2026 (`tiposEventos`/`pedRegEvento` iguais byte a byte; os padrões de Id
+  // só passaram a aceitar letras na inscrição) — por isso o evento de H não ganhou linha em 20/10 e P segue no pacote de 09/02. No pacote
+  // de 08/12/2026 a FORMA do pedido é a mesma, mas o `versao` é 1.02 (o `TVerNFSe` dele recusa 1.01): o evento de H troca junto com o DPS,
+  // no MESMO instante — nunca um DPS 1.02 com o cancelamento dele em 1.01 (IBS.E3.P3)
   { document: 'EVENT', environment: 'H', validFrom: SINCE_FIRST_SEND,  layout: 'xsd-20260209', version: '1.01' },
+  { document: 'EVENT', environment: 'H', validFrom: PRODREST_20261208, layout: 'xsd-20261208', version: '1.02' },
   { document: 'EVENT', environment: 'P', validFrom: SINCE_FIRST_SEND,  layout: 'xsd-20260209', version: '1.01' },
 ]
 

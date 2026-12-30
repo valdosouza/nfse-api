@@ -113,14 +113,13 @@ describe('calendário de leiaute (D-IB81)', () => {
     // IBS.E3.P3: o DPS de H depois de 07/12/2026 leva a versão 1.02 (pacote de 08/12/2026); o de P segue 1.01
     expect(layoutAt('DPS', 'H', new Date('2026-12-20T13:00:00Z')).version).toBe('1.02')
     expect(layoutAt('DPS', 'P', new Date('2026-12-20T13:00:00Z')).version).toBe('1.01')
-    for (const env of ['H', 'P'] as const) {
-      expect(layoutAt('EVENT', env, new Date('2027-02-01T00:00:00Z')).version).toBe('1.01')
-    }
+    expect(layoutAt('EVENT', 'H', new Date('2027-02-01T00:00:00Z')).version).toBe('1.02')
+    expect(layoutAt('EVENT', 'P', new Date('2027-02-01T00:00:00Z')).version).toBe('1.01')
     expect(buildDpsXml(base, DPS_ID)).toContain('versao="1.01"')
     expect(buildCancelEventXml({
       accessKey: '4'.repeat(50), dhEvento: '2026-12-20T10:00:00-03:00', cMotivo: '1', xMotivo: 'Erro na emissao da nota',
       environment: 'H', verAplic: 'nfse-api', cnpjAutor: '12345678000195',
-    })).toContain('versao="1.01"')
+    })).toContain('versao="1.02"')                // IBS.E3.P3: o pedido de H de 20/12/2026 leva a versão do pacote de 08/12/2026
   })
   it('constante CONGELADA (nunca flag/variável em execução); instante antes de toda linha = falha alta', () => {
     expect(Object.isFrozen(LAYOUT_CALENDAR)).toBe(true)

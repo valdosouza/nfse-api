@@ -121,8 +121,16 @@ describe('calendário de leiaute — o LEIAUTE é o pacote, a versão é o atrib
       expect(layoutAt('DPS', 'P', new Date(t))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
     }
   })
-  it('o EVENTO segue no pacote de 09/02 nos dois ambientes (pedRegEvento idêntico nos pacotes)', () => {
-    for (const env of ['H', 'P'] as const) expect(layoutAt('EVENT', env, new Date('2026-12-20T00:00:00Z'))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
+  it('o EVENTO: P sempre no pacote de 09/02; H troca para o de 08/12/2026 (versão 1.02) em 07/12/2026 — pedRegEvento idêntico nos dois pacotes antigos', () => {
+    for (const t of ['2026-10-15T00:00:00Z', '2026-12-20T00:00:00Z', '2027-06-01T00:00:00Z']) {
+      expect(layoutAt('EVENT', 'P', new Date(t))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
+    }
+    // H (IBS.E3.P3): antes de 20/10/2026, o pacote de 09/02; daí até a troca de 07/12 só a VERSÃO é afirmada (o pedido é idêntico nos dois
+    // pacotes antigos — o leiaute dessa janela não é promessa deste teste); a partir de 07/12/2026 03:00 UTC, o pacote de 08/12, versão 1.02
+    expect(layoutAt('EVENT', 'H', new Date('2026-10-15T00:00:00Z'))).toEqual({ layout: 'xsd-20260209', version: '1.01' })
+    expect(layoutAt('EVENT', 'H', new Date('2026-12-07T02:59:59Z')).version).toBe('1.01')
+    expect(layoutAt('EVENT', 'H', new Date('2026-12-07T03:00:00Z'))).toEqual({ layout: 'xsd-20261208', version: '1.02' })
+    expect(layoutAt('EVENT', 'H', new Date('2026-12-20T00:00:00Z'))).toEqual({ layout: 'xsd-20261208', version: '1.02' })
     for (const f of ['tiposEventos', 'pedRegEvento', 'evento', 'DPS', 'NFSe']) {
       expect({ f, same: xsdOf('xsd-20260209', f) === xsdOf('xsd-20261020', f) }).toEqual({ f, same: true })
     }
@@ -203,14 +211,15 @@ describe('as TRÊS costuras, exatas (D-IB110/D-IB112)', () => {
   })
 })
 
-describe('evento de cancelamento — idêntico nos dois ambientes (só o tpAmb muda)', () => {
-  it('pedRegEvento igual em H e P', () => {
+describe('evento de cancelamento — a mesma forma nos dois ambientes (só o tpAmb e, em H desde 07/12/2026, o `versao` mudam)', () => {
+  it('pedRegEvento de H × P em 20/12/2026: H sai 1.02, P sai 1.01, e o resto é igual', () => {
     const ev = (environment: 'H' | 'P') => buildCancelEventXml({
       accessKey: '4'.repeat(50), dhEvento: '2026-12-20T10:00:00-03:00', cMotivo: '1', xMotivo: 'Erro na emissao da nota',
       environment, verAplic: 'nfse-api', cnpjAutor: '12345678000195',
     })
-    expect(ev('H').replace('<tpAmb>2</tpAmb>', '<tpAmb>1</tpAmb>')).toBe(ev('P'))
-    expect(ev('H')).toContain('versao="1.01"')
+    expect(ev('H')).toContain('versao="1.02"')
+    expect(ev('P')).toContain('versao="1.01"')
+    expect(ev('H').replace('<tpAmb>2</tpAmb>', '<tpAmb>1</tpAmb>').replace('versao="1.02"', 'versao="1.01"')).toBe(ev('P'))
   })
 })
 

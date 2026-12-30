@@ -222,14 +222,39 @@ describe('assinatura sobre o <gIBSCBS></gIBSCBS> vazio (D-IB112)', () => {
   })
 })
 
-describe('evento de cancelamento: o pedido VALIDA nos dois pacotes (o evento não muda — D-IB110)', () => {
+describe('evento de cancelamento: o pedido VALIDA no pacote do ambiente e do instante dele (a forma não muda — D-IB110; o `versao`, sim — IBS.E3.P3)', () => {
   const key = '41069022' + '12345678000195'.padStart(14, '0') + '0'.repeat(28)
-  itX.each(['H', 'P'] as const)('ambiente %s: valida no pedRegEvento dos DOIS pacotes, assinado', environment => {
-    const ev = buildCancelEventXml({
-      accessKey: key.slice(0, 50), dhEvento: '2026-12-20T10:00:00-03:00', cMotivo: '1', xMotivo: 'Erro na emissao da nota',
-      environment, verAplic: 'nfse-api', cnpjAutor: '12345678000195',
-    })
-    const signed = signXml(ev, { referenceId: buildEventId(key.slice(0, 50), '101101'), cert: pair.cert, key: pair.key, algorithm: 'sha1' })
-    for (const layout of ['xsd-20260209', 'xsd-20261020'] as const) expectValid(layout, signed, `evento ${environment}`, 'pedRegEvento')
+  const OLD = ['xsd-20260209', 'xsd-20261020'] as const
+  /** O pedido de cancelamento ASSINADO da [accessKey], no ambiente e no instante dados. */
+  const signedCancel = (environment: 'H' | 'P', dhEvento: string, accessKey = key): string => signXml(buildCancelEventXml({
+    accessKey, dhEvento, cMotivo: '1', xMotivo: 'Erro na emissao da nota', environment, verAplic: 'nfse-api', cnpjAutor: '12345678000195',
+  }), { referenceId: buildEventId(accessKey, '101101'), cert: pair.cert, key: pair.key, algorithm: 'sha1' })
+
+  itX('P em 20/12/2026: valida no pedRegEvento dos DOIS pacotes antigos e recusa no de 08/12 (o `versao` dele é 1.01)', () => {
+    const signed = signedCancel('P', '2026-12-20T10:00:00-03:00')
+    for (const layout of OLD) expectValid(layout, signed, 'evento P', 'pedRegEvento')
+    const inNew = validate('xsd-20261208', signed, 'pedRegEvento')
+    expect(inNew.ok).toBe(false)
+    expect(inNew.out).toMatch(/versao/)
+  })
+  itX('H ANTES da troca (10/11/2026): valida nos dois pacotes antigos, como sempre', () => {
+    const signed = signedCancel('H', '2026-11-10T10:00:00-03:00')
+    for (const layout of OLD) expectValid(layout, signed, 'evento H de novembro', 'pedRegEvento')
+  })
+  itX('H em 20/12/2026: valida no pedRegEvento_v1.02.xsd de 08/12 e é recusado pelos dois pacotes antigos (pelo `versao`)', () => {
+    const signed = signedCancel('H', '2026-12-20T10:00:00-03:00')
+    expectValid('xsd-20261208', signed, 'evento H 1.02', 'pedRegEvento')
+    for (const layout of OLD) {
+      const inOld = validate(layout, signed, 'pedRegEvento')
+      expect({ layout, ok: inOld.ok }).toEqual({ layout, ok: false })
+      expect(inOld.out).toMatch(/versao/)
+    }
+  })
+  itX.each([
+    ['CNPJ numérico', '4106902' + '2' + '2' + '12345678000195' + '0000000000123' + '2612' + '00001' + 'A1B2' + '7'],
+    ['CNPJ alfanumérico', '4106902' + '2' + '2' + '00000000E08G12' + '0000000000123' + '2612' + '00001' + 'A1B2' + '7'],
+  ])('H em 20/12/2026 com a chave na composição NOVA (letra no código aleatório), emitente de %s: valida no pacote de 08/12', (_l, newKey) => {
+    expect(newKey).toHaveLength(50)
+    expectValid('xsd-20261208', signedCancel('H', '2026-12-20T10:00:00-03:00', newKey), 'evento H com a chave nova', 'pedRegEvento')
   })
 })
