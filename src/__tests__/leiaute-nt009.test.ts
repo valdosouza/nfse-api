@@ -309,6 +309,30 @@ const VERSION_FENCE = new RegExp([
   `case\\s+${VERSION_LITERAL}`, /switch\s*\(\s*version\s*\)/.source,
 ].join('|'))
 
+/** O código SEM comentários (de bloco e de linha): as cercas de uso olham o que o montador FAZ, não o que os comentários contam. */
+const codeOf = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[\s;{}(),])\/\/[^\n]*/gm, '$1')
+/** Os ÚNICOS usos que o montador faz do leiaute, da versão e do ambiente (IBS.E3.P3, gates): a versão é lida do calendário e escrita no
+ *  atributo; o ambiente só escolhe a linha do calendário e escreve o `tpAmb`; o leiaute só entra por parâmetro, por `switch` exaustivo e
+ *  repassado, sozinho, a uma costura. Uso novo que seja legítimo entra AQUI, à vista de quem revisa. */
+const BUILDER_ALLOWED_USES: readonly RegExp[] = [
+  /import \{ layoutAt, unknownLayout, NfseLayout \} from '\.\/layout-calendar'/g,
+  /<\?xml version="1\.0" encoding="UTF-8"\?>/g,
+  /export function tpAmbOf\(environment: AuthorityEnvironment\): '1' \| '2' \{\s*return environment === 'P' \? '1' : '2'\s*\}/g,
+  /const \{ layout, version \} = layoutAt\('(?:DPS|EVENT)', input\.environment, new Date\(dh(?:Emi|Evento)\)\)/g,
+  /versao="\$\{version\}"/g,
+  /el\('tpAmb', tpAmbOf\(input\.environment\)\)/g,
+  /\blayout: NfseLayout\)/g,
+  /switch \(layout\) \{/g,
+  /unknownLayout\(layout\)/g,
+  /case 'xsd-\d{8}':/g,
+  /\b(?:cServXml|servXml|ibscbsXml|infDpsFinNFSe|infDpsIndDest|assertCancelEventForm)\((?:[\w.]+, )?layout\)/g,
+]
+const BUILDER_FORBIDDEN = /\blayout\b|\bversion\b|\benvironment\b|\btpAmbOf\b|process\.env|xsd-\d{8}|\b20\d\d-\d\d-\d\d/
+/** As linhas do montador que leem leiaute, versão, ambiente, variável de ambiente ou data cravada FORA dos usos permitidos. */
+const builderStrayUses = (source: string): string[] =>
+  BUILDER_ALLOWED_USES.reduce((code, allowed) => code.replace(allowed, ''), codeOf(source))
+    .split(/\r?\n/).map(line => line.trim()).filter(line => BUILDER_FORBIDDEN.test(line))
+
 describe('cercas (D-IB110/D-IB111)', () => {
   const builder = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'authority', 'dps-builder.ts'), 'utf8')
   const calendar = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'authority', 'layout-calendar.ts'), 'utf8')
@@ -328,9 +352,32 @@ describe('cercas (D-IB110/D-IB111)', () => {
       expect({ ok, caught: VERSION_FENCE.test(ok) }).toEqual({ ok, caught: false })
     }
   })
+  it('o montador só USA o leiaute, a versão e o ambiente pelos usos permitidos — nada de relacional, `includes`, ternário, flag ou data cravada (IBS.E3.P3, gates)', () => {
+    // a cerca olha o código: os comentários (que citam datas, versões e pacotes) saem antes
+    expect(codeOf(builder).length).toBeLessThan(builder.length)
+    expect(codeOf(builder)).toContain('export function buildDpsXml')
+    expect(codeOf(builder)).toContain("'http://www.sped.fazenda.gov.br/nfse'")       // `//` dentro de texto não é comentário
+    expect(builderStrayUses(builder)).toEqual([])
+    // e ela MORDE: cada linha abaixo, posta no montador, deixava a suíte verde antes desta cerca (mutações do gate adversarial)
+    for (const bad of [
+      "  return layout === 'xsd-20261208' ? el('indDest', '0') : ''",                                        // costura sem `switch`
+      "    (version >= '1.02' ? el('indDest', '0') : '') +",
+      "    (['1.02'].includes(version) ? el('indDest', '0') : '') +",
+      "    (version.startsWith('1.02') ? el('indDest', '0') : '') +",
+      "    (Number(version) > 1.01 ? el('indDest', '0') : '') +",
+      "    (tpAmbOf(input.environment) === '2' ? el('indDest', '0') : '') +",
+      "    (input.environment === 'H' ? el('indDest', '0') : '') +",
+      "    case 'xsd-20261208': return process.env.NFSE_SEM_INDDEST ? '' : el('indDest', '0')",
+      "    (Date.parse(dhEmi) >= Date.parse('2026-12-07T03:00:00Z') ? el('indDest', '0') : '') +",
+      "    (['xsd-20261208'].includes(layout) ? el('indDest', '0') : '') +",
+      "    ({ 'xsd-20261208': el('indDest', '0') }[layout] ?? '') +",
+      "    someOtherHelper(layout) +",
+    ]) expect({ bad, caught: builderStrayUses(builder + '\n' + bad).length > 0 }).toEqual({ bad, caught: true })
+  })
   it('a forma por leiaute só por `switch` exaustivo com o cinto `unknownLayout` (leiaute novo sem forma não compila)', () => {
     const switches = builder.match(/switch \(layout\) \{[\s\S]*?\r?\n  \}/g) ?? []
-    expect(switches.length).toBeGreaterThanOrEqual(4)
+    // as CINCO costuras: ordem do cServ, finNFSe no infDPS, indDest no infDPS, grupo IBSCBS e a forma do pedido de evento
+    expect(switches.length).toBeGreaterThanOrEqual(5)
     for (const s of switches) expect(s).toMatch(/default: (return )?unknownLayout\(layout\)/)
   })
   it('o calendário não lê variável de ambiente nem configuração (a virada é deploy — D-IB111)', () => {

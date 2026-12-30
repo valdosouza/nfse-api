@@ -177,18 +177,7 @@ describe('calendário de H — o DPS troca de pacote em 07/12/2026, 00:00 de Bra
     expect(depois).toContain('</toma><indDest>0</indDest><serv>')
   })
   it('a versão de CADA linha do calendário é a que o XSD do pacote dela aceita (`TVerNFSe`) — a de 08/12/2026 só aceita 1.02', () => {
-    const acervo = nfseAdnAcervo()
-    const simples: Record<NfseLayout, string> = {
-      'xsd-20260209': path.join(acervo, 'xsd', 'Schemas', '1.01', 'tiposSimples_v1.01.xsd'),
-      'xsd-20261020': path.join(acervo, 'producao-restrita-20261020', 'xsd', 'tiposSimples_v1.01.xsd'),
-      'xsd-20261208': path.join(acervo, 'producao-restrita-20261208', 'xsd', 'tiposSimples_v1.02.xsd'),
-    }
-    const tVerNFSe = (layout: NfseLayout): RegExp => {
-      const type = /<xs:simpleType name="TVerNFSe">[\s\S]*?<\/xs:simpleType>/.exec(fs.readFileSync(simples[layout], 'utf8'))?.[0] ?? ''
-      const pattern = /<xs:pattern value="([^"]+)"\/>/.exec(type)?.[1]
-      if (!pattern) throw new Error(`TVerNFSe sem padrão no pacote ${layout}`)
-      return new RegExp(`^(?:${pattern})$`)
-    }
+    const tVerNFSe = tVerNFSeOf
     expect(tVerNFSe('xsd-20261208').source).toBe('^(?:1\\.02)$')
     expect(tVerNFSe('xsd-20261208').test('1.01')).toBe(false)
     expect(tVerNFSe('xsd-20261020').test('1.02')).toBe(false)
@@ -260,6 +249,20 @@ describe('a declaração IBS/CBS do DPS de 08/12/2026 é lida de volta igual (id
   })
 })
 
+/** O padrão do `TVerNFSe` (o `versao` que o pacote aceita, no DPS e no pedido de evento) lido do `tiposSimples` do pacote, no acervo. */
+function tVerNFSeOf(layout: NfseLayout): RegExp {
+  const acervo = nfseAdnAcervo()
+  const simples: Record<NfseLayout, string> = {
+    'xsd-20260209': path.join(acervo, 'xsd', 'Schemas', '1.01', 'tiposSimples_v1.01.xsd'),
+    'xsd-20261020': path.join(acervo, 'producao-restrita-20261020', 'xsd', 'tiposSimples_v1.01.xsd'),
+    'xsd-20261208': path.join(acervo, 'producao-restrita-20261208', 'xsd', 'tiposSimples_v1.02.xsd'),
+  }
+  const type = /<xs:simpleType name="TVerNFSe">[\s\S]*?<\/xs:simpleType>/.exec(fs.readFileSync(simples[layout], 'utf8'))?.[0] ?? ''
+  const pattern = /<xs:pattern value="([^"]+)"\/>/.exec(type)?.[1]
+  if (!pattern) throw new Error(`TVerNFSe sem padrão no pacote ${layout}`)
+  return new RegExp(`^(?:${pattern})$`)
+}
+
 // ---------------------------------------------------------------------------
 // o leiaute NOVO de H — pacote de 08/12/2026, `versao="1.02"`: o pedido de evento (cancelamento)
 // ---------------------------------------------------------------------------
@@ -272,6 +275,23 @@ describe('calendário de H — o pedido de evento troca de versão junto com o D
   })
   it.each(['2026-12-07T03:00:00Z', '2026-12-07T20:46:55Z', '2026-12-30T12:00:00Z', '2027-06-01T00:00:00Z'])('em %s o evento de H está no pacote de 08/12/2026, versão 1.02', instante => {
     expect(layoutAt('EVENT', 'H', new Date(instante))).toEqual({ layout: 'xsd-20261208', version: '1.02' })
+  })
+  it('em TODO ambiente (H e P), em cada virada do calendário: a versão do pedido de evento é uma que o pacote do DPS daquele ambiente aceita (gates)', () => {
+    // o fisco valida cada ambiente com UM pacote por vez: linha de DPS num pacote novo SEM a linha do evento deixa a NFS-e autorizada sem
+    // poder ser cancelada. Vale para a virada de P também — por isso este teste não filtra o ambiente.
+    for (const environment of ['H', 'P'] as const) {
+      const viradas = LAYOUT_CALENDAR.filter(l => l.environment === environment).map(l => Date.parse(l.validFrom))
+      const instantes = [...viradas.flatMap(v => [v - 1000, v, v + 1000]), Date.parse('2026-12-30T12:00:00Z'), Date.parse('2027-06-01T00:00:00Z')]
+        .filter(t => t >= Date.parse('2000-01-01T00:00:00Z'))
+      expect(instantes.length).toBeGreaterThanOrEqual(4)
+      for (const t of instantes) {
+        const instante = new Date(t)
+        const dps = layoutAt('DPS', environment, instante)
+        const evento = layoutAt('EVENT', environment, instante)
+        const linha = { environment, t: instante.toISOString(), pacoteDoDps: dps.layout, versaoDoEvento: evento.version }
+        expect({ ...linha, aceita: tVerNFSeOf(dps.layout).test(evento.version) }).toEqual({ ...linha, aceita: true })
+      }
+    }
   })
   it('em H o DPS e o evento levam SEMPRE a mesma versão (nunca um DPS 1.02 com o cancelamento dele em 1.01)', () => {
     const viradas = LAYOUT_CALENDAR.filter(l => l.environment === 'H').map(l => Date.parse(l.validFrom))

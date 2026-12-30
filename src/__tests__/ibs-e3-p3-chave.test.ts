@@ -80,6 +80,26 @@ describe('(b) a chave nova dentro de um texto (corpo fora do JSON do contrato)',
     expect(findNfseAccessKeyIn(`${KEY_NEW}9`)).toBeNull()
     expect(findNfseAccessKeyIn(`resposta: ${KEY_OLD}.`)).toBe(KEY_OLD)   // a antiga, como hoje
   })
+  it('a busca em texto tem a MESMA forma da peça, nunca mais larga: o que a peça recusa, a busca não acha (gates)', () => {
+    const quaseChaves = [
+      newKeyOf(NUM, 'a1b2'), newKeyOf(NUM, 'A1b2'),                                  // minúscula no código aleatório
+      withAt(KEY_NEW, 22, 'A'), withAt(KEY_NEW, 23, 'A'),                            // letra no DV do CNPJ (22–23): o XSD de 08/12 aceita, a peça não
+      withAt(KEY_NEW, 9, 'A'), withAt(KEY_NEW, 24, 'A'), withAt(KEY_NEW, 40, 'A'), withAt(KEY_NEW, 45, 'A'), withAt(KEY_NEW, 50, 'A'),
+      withAt(KEY_OLD, 22, 'A'), withAt(KEY_OLD, 40, 'A'), withAt(KEY_NEW_ALFA, 23, 'Z'),
+      KEY_NEW.slice(0, 49), KEY_NEW + '0',                                           // 49 e 51 posições
+    ]
+    for (const quase of quaseChaves) {
+      expect({ quase, peca: asNfseAccessKey(quase) }).toEqual({ quase, peca: null })
+      for (const texto of [`resposta: ${quase}.`, `{"outro":"${quase}"}`, quase]) {
+        expect({ texto, achada: findNfseAccessKeyIn(texto) }).toEqual({ texto, achada: null })
+      }
+    }
+    // e o que a busca acha é o que a peça aceita, como veio
+    for (const k of [KEY_NEW, KEY_NEW_ALFA, KEY_OLD, oldKeyOf(ALFA), newKeyOf(NUM, 'ZZZZ'), newKeyOf(NUM, '0000')]) {
+      expect(asNfseAccessKey(k)).toBe(k)
+      expect(findNfseAccessKeyIn(`{"outro":"${k}"}`)).toBe(k)
+    }
+  })
 })
 
 describe('(c) o emitente embutido na chave nova — nas MESMAS posições da antiga', () => {
